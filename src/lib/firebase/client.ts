@@ -1,5 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
 
 function getFirebaseConfig() {
   if (process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
@@ -22,3 +23,5 @@ const config = getFirebaseConfig();
 const app = getApps().length ? getApp() : config ? initializeApp(config) : initializeApp();
 
 export const db = getFirestore(app, "smart-chamber");
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();

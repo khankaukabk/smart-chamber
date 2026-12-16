@@ -1,266 +1,254 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  collection,
-  doc,
-  getDocs,
-  onSnapshot,
-  query,
-  runTransaction,
-  where,
-} from "firebase/firestore";
+import Link from "next/link";
+import { collection, getDocs, onSnapshot, query, where } from "firebase/firestore";
+import { QRCodeSVG } from "qrcode.react";
 import { db } from "@/lib/firebase/client";
+import { useChamberAuth } from "@/context/AuthContext";
 import {
   Appointment,
-  DEFAULT_CHAMBER,
-  PaymentMethod,
   Prescription,
-  VisitType,
   getTodayBD,
+  normalizeBDPhone,
 } from "@/lib/types";
-import { AlertTriangle, CheckCircle2, FileText, Search } from "lucide-react";
+import { AlertTriangle, FileText, Lock, Printer, Search } from "lucide-react";
 
-export default function PatientPortalPage() {
+export default function PatientPortalVault() {
+  const { chamber } = useChamberAuth();
   const [today, setToday] = useState("");
+  const [origin, setOrigin] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [delayMinutes, setDelayMinutes] = useState(0);
 
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("01711223344");
-  const [age, setAge] = useState(40);
-  const [gender, setGender] = useState<"M" | "F">("M");
-  const [visitType, setVisitType] = useState<VisitType>("new");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("bKash");
-  const [bookedSerial, setBookedSerial] = useState<number | null>(null);
-
-  const [lookupPhone, setLookupPhone] = useState("01711223344");
+  const [phone, setPhone] = useState("");
+  const [pin, setPin] = useState("");
+  const [mySerials, setMySerials] = useState<Appointment[]>([]);
   const [myPrescriptions, setMyPrescriptions] = useState<Prescription[]>([]);
+  const [searched, setSearched] = useState(false);
 
   useEffect(() => {
     const currentDay = getTodayBD();
     setToday(currentDay);
+    setOrigin(window.location.origin);
 
     const q = query(
       collection(db, "appointments"),
-      where("chamberId", "==", DEFAULT_CHAMBER.id),
+      where("chamberId", "==", "primary"),
       where("date", "==", currentDay)
     );
-    const unsub = onSnapshot(q, (snap) => {
-      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Appointment) }));
-      rows.sort((a, b) => a.serialNo - b.serialNo);
-      setAppointments(rows);
+    return onSnapshot(q, (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Appointment) }));
+      list.sort((a, b) => a.serialNo - b.serialNo);
+      setAppointments(list);
     });
-
-    const unsubChamber = onSnapshot(doc(db, "chambers", DEFAULT_CHAMBER.id), (snap) => {
-      if (snap.exists()) setDelayMinutes(snap.data().activeDelayMinutes || 0);
-    });
-
-    return () => {
-      unsub();
-      unsubChamber();
-    };
   }, []);
 
   const nowServing = appointments.find((a) => a.status === "in_room");
 
-  async function handleOnlineBooking(e: React.FormEvent) {
+  async function handleLookup(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
-    const activeDay = today || getTodayBD();
-    const counterRef = doc(db, "chambers", DEFAULT_CHAMBER.id, "dailyCounters", activeDay);
-    const newApptRef = doc(collection(db, "appointments"));
-    let assigned = 1;
+    const cleanPhone = normalizeBDPhone(phone);
+    if (!cleanPhone) return;
 
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(counterRef);
-      assigned = snap.exists() ? (snap.data().lastSerial || 0) + 1 : 1;
-      tx.set(counterRef, { lastSerial: assigned }, { merge: true });
-      tx.set(newApptRef, {
-        chamberId: DEFAULT_CHAMBER.id,
-        date: activeDay,
-        serialNo: assigned,
-        patientName: name,
-        patientPhone: phone,
-        age: Number(age),
-        gender,
-        visitType,
-        status: "en_route",
-        vitals: { bp: "Pending Desk", pulse: "-", weight: "-", chiefComplaint: "Booked via 24/7 Patient Portal" },
-        pastVisitsCount: 0,
-        feeAmount: DEFAULT_CHAMBER.fees[visitType],
-        paymentMethod,
-        paymentStatus: "paid",
-        createdAt: Date.now(),
-      } satisfies Appointment);
-    });
-    setBookedSerial(assigned);
-    setName("");
-  }
+    const todayMine = appointments.filter(
+      (a) => a.patientPhone === cleanPhone && (!pin || a.accessPin === pin.trim())
+    );
+    setMySerials(todayMine);
 
-  async function searchMyPrescriptions() {
     const q = query(
       collection(db, "prescriptions"),
-      where("patientPhone", "==", lookupPhone.trim())
+      where("patientPhone", "==", cleanPhone)
     );
     const snap = await getDocs(q);
-    const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Prescription) }));
+    const list = snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Prescription) }))
+      .filter((rx) => !rx.accessPin || rx.accessPin === pin.trim());
     list.sort((a, b) => b.createdAt - a.createdAt);
     setMyPrescriptions(list);
+    setSearched(true);
   }
 
   return (
     <main className="max-w-5xl mx-auto px-4 py-8 space-y-8">
-      <section className="bg-emerald-950 text-white rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-emerald-400 text-xs font-bold uppercase">Live Queue & Doctor ETA Tracker</span>
-          <h1 className="text-xl font-bold mt-0.5">{DEFAULT_CHAMBER.doctorName}</h1>
-          <p className="text-xs text-slate-300">{DEFAULT_CHAMBER.address}</p>
-          {delayMinutes > 0 && (
-            <div className="mt-2 inline-flex items-center gap-1.5 bg-amber-500 text-slate-950 text-xs font-bold px-3 py-1 rounded-full">
-              <AlertTriangle className="w-3.5 h-3.5" /> Live Alert: Doctor delayed by +{delayMinutes} mins in OT/Traffic
+      {/* Live Queue Status Header */}
+      <section className="print:hidden bg-emerald-950 text-white rounded-3xl p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <span className="text-emerald-400 text-xs font-extrabold uppercase">
+            24/7 Self-Service Patient Portal
+          </span>
+          <h1 className="text-2xl font-extrabold">{chamber?.doctorName || "Specialist Chamber"}</h1>
+          <p className="text-xs text-slate-300">{chamber?.chamberName} • {chamber?.address}</p>
+          {chamber && chamber.activeDelayMinutes > 0 && (
+            <div className="mt-2 inline-flex items-center gap-1.5 bg-amber-400 text-slate-950 text-xs font-bold px-3 py-1 rounded-full">
+              <AlertTriangle className="w-3.5 h-3.5" /> Doctor running +{chamber.activeDelayMinutes}m late
             </div>
           )}
         </div>
-        <div className="bg-white/10 px-5 py-3 rounded-xl text-center shrink-0">
-          <div className="text-xs uppercase text-emerald-300 font-semibold">Now In Chamber</div>
-          <div className="text-3xl font-extrabold">
-            {nowServing ? `#${String(nowServing.serialNo).padStart(2, "0")}` : "Waiting"}
+        <div className="flex items-center gap-3">
+          <div className="bg-white/10 px-5 py-3 rounded-2xl text-center">
+            <div className="text-[11px] uppercase text-emerald-300 font-bold">Now In Room</div>
+            <div className="text-3xl font-extrabold">
+              {nowServing ? `#${String(nowServing.serialNo).padStart(2, "0")}` : "--"}
+            </div>
           </div>
-          <div className="text-[11px] text-slate-300">{appointments.length} Total Serials Today</div>
+          <Link
+            href="/"
+            className="bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-extrabold px-4 py-3 rounded-2xl text-xs"
+          >
+            + Book Serial
+          </Link>
         </div>
       </section>
 
-      <div className="grid md:grid-cols-2 gap-6">
-        <form onSubmit={handleOnlineBooking} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
-          <h2 className="font-bold text-lg">24/7 Online Serial Booking</h2>
-          {bookedSerial && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-              Confirmed! Your today's Serial is #{String(bookedSerial).padStart(2, "0")}. Synced to Front Desk & Doctor Monitor.
-            </div>
-          )}
-          <div>
-            <label className="text-xs font-semibold text-slate-600">Patient Name</label>
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Enter patient name"
-              className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="col-span-2">
-              <label className="text-xs font-semibold text-slate-600">Mobile Number (OTP ID)</label>
-              <input
-                required
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Age</label>
-              <input
-                type="number"
-                value={age}
-                onChange={(e) => setAge(Number(e.target.value))}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Visit Type</label>
-              <select
-                value={visitType}
-                onChange={(e) => setVisitType(e.target.value as VisitType)}
-                className="w-full mt-1 px-2 py-2 border rounded-lg text-sm bg-white"
-              >
-                <option value="new">New Visit (BDT 1,000)</option>
-                <option value="follow_up">Follow-Up (BDT 600)</option>
-                <option value="report">Report Showing (BDT 0)</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Pay Fee Via</label>
-              <select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                className="w-full mt-1 px-2 py-2 border rounded-lg text-sm bg-white"
-              >
-                <option value="bKash">bKash</option>
-                <option value="Nagad">Nagad</option>
-                <option value="Card">Visa / Mastercard</option>
-              </select>
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={!today}
-            className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 rounded-xl text-sm transition"
-          >
-            Pay & Get Instant Serial Number
-          </button>
-        </form>
+      {/* PIN-Protected Lookup */}
+      <form
+        onSubmit={handleLookup}
+        className="print:hidden bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-end gap-3"
+      >
+        <div className="w-full sm:flex-1">
+          <label className="text-xs font-bold text-slate-700">Registered Mobile Number</label>
+          <input
+            required
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="017XXXXXXXX"
+            className="w-full mt-1 px-3.5 py-2.5 border rounded-xl text-sm"
+          />
+        </div>
+        <div className="w-full sm:w-44">
+          <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
+            <Lock className="w-3 h-3" /> 4-Digit Privacy PIN
+          </label>
+          <input
+            required
+            maxLength={4}
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder="Last 4 digits"
+            className="w-full mt-1 px-3.5 py-2.5 border rounded-xl text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-emerald-700 text-white font-extrabold px-6 py-2.5 rounded-xl text-sm transition"
+        >
+          <Search className="w-4 h-4" /> Access My Records
+        </button>
+      </form>
 
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
-          <h2 className="font-bold text-lg">My Digital Prescriptions & Records</h2>
-          <div className="flex gap-2">
-            <input
-              value={lookupPhone}
-              onChange={(e) => setLookupPhone(e.target.value)}
-              placeholder="Enter mobile e.g. 01711223344"
-              className="flex-1 px-3 py-2 border rounded-lg text-sm"
-            />
-            <button
-              type="button"
-              onClick={searchMyPrescriptions}
-              className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-4 py-2 rounded-lg"
-            >
-              <Search className="w-4 h-4" /> View Rx
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {myPrescriptions.length === 0 ? (
-              <p className="text-xs text-slate-500 py-6 text-center">
-                Enter your mobile number (e.g., <code>01711223344</code> after completing Mahmudul Hasan's Rx on the Doctor Monitor) to view clear typed digital prescriptions.
-              </p>
-            ) : (
-              myPrescriptions.map((rx) => (
-                <div key={rx.id} className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
-                  <div className="flex justify-between items-center border-b border-emerald-100 pb-2">
-                    <span className="font-bold text-sm text-emerald-950 flex items-center gap-1.5">
-                      <FileText className="w-4 h-4 text-emerald-700" /> {rx.date} - Serial #{String(rx.serialNo).padStart(2, "0")}
-                    </span>
-                    <span className="text-[11px] bg-emerald-700 text-white px-2 py-0.5 rounded font-semibold">
-                      QR Verified
-                    </span>
+      {/* Today's Active Serial Status for This Patient */}
+      {mySerials.length > 0 && (
+        <section className="print:hidden space-y-2">
+          {mySerials.map((s) => {
+            const ahead = appointments.filter(
+              (a) =>
+                a.serialNo < s.serialNo &&
+                (a.status === "waiting" || a.status === "en_route" || a.status === "in_room")
+            ).length;
+            return (
+              <div
+                key={s.id}
+                className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="text-xs font-extrabold uppercase text-emerald-800">
+                    Your Active Serial Today ({today})
                   </div>
-                  <div className="text-xs text-slate-700">
-                    <strong>Diagnosis:</strong> {rx.diagnosis} ({rx.vitalsSummary})
-                  </div>
-                  <ul className="space-y-1 text-xs">
-                    {rx.medicines.map((m, i) => (
-                      <li key={i} className="bg-white p-2 rounded border border-slate-200">
-                        <div className="font-bold text-slate-900">
-                          {m.name} - <span className="text-emerald-700">{m.dosage}</span> ({m.duration})
-                        </div>
-                        <div className="text-slate-600">{m.instructionBn}</div>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="text-xs text-slate-700 pt-1">
-                    <strong>Advice:</strong> {rx.adviceBn}
+                  <div className="text-lg font-extrabold text-slate-900">
+                    Serial #{String(s.serialNo).padStart(2, "0")} — {s.patientName}
                   </div>
                 </div>
-              ))
-            )}
+                <div className="text-right">
+                  <span className="bg-emerald-700 text-white text-xs font-bold px-3 py-1 rounded-full capitalize">
+                    {s.status.replace("_", " ")}
+                  </span>
+                  <div className="text-xs text-emerald-900 font-semibold mt-1">
+                    {s.status === "completed"
+                      ? "Visit Completed"
+                      : `${ahead} patient(s) ahead (~${ahead * 8 + (chamber?.activeDelayMinutes || 0)} mins ETA)`}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Digital Prescriptions List */}
+      <section className="space-y-4">
+        {searched && myPrescriptions.length === 0 && (
+          <div className="bg-white p-10 rounded-3xl border border-slate-200 text-center text-sm text-slate-500">
+            No prescriptions found matching that mobile number and 4-digit PIN.
           </div>
-        </div>
-      </div>
+        )}
+
+        {myPrescriptions.map((rx) => (
+          <div
+            key={rx.id}
+            className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5"
+          >
+            <div className="flex items-start justify-between border-b-2 border-emerald-900 pb-4 gap-4">
+              <div>
+                <h2 className="text-xl font-extrabold text-emerald-950">{rx.doctorName}</h2>
+                <p className="text-xs font-bold text-slate-700">{rx.doctorQualifications}</p>
+                <p className="text-xs text-slate-500">
+                  BMDC Reg: {rx.bmdcRegNo} • {rx.chamberName}, {rx.chamberAddress}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                {rx.id && origin && (
+                  <QRCodeSVG value={`${origin}/verify?rx=${rx.id}`} size={58} />
+                )}
+                <button
+                  onClick={() => window.print()}
+                  className="print:hidden inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2 rounded-xl"
+                >
+                  <Printer className="w-4 h-4" /> Print PDF
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-between text-xs bg-slate-50 p-3 rounded-xl border border-slate-200 gap-2">
+              <span><strong>Patient:</strong> {rx.patientName} ({rx.age}{rx.gender})</span>
+              <span><strong>Date:</strong> {rx.date} (Serial #{String(rx.serialNo).padStart(2, "0")})</span>
+              <span><strong>Vitals:</strong> {rx.vitalsSummary}</span>
+            </div>
+
+            <div className="text-xs text-slate-800">
+              <strong>Diagnosis:</strong> {rx.diagnosis}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold uppercase text-emerald-800 flex items-center gap-1">
+                <FileText className="w-3.5 h-3.5" /> Prescribed Medications
+              </div>
+              {rx.medicines.map((m, i) => (
+                <div key={i} className="p-3 rounded-xl border border-slate-200 flex justify-between items-center text-sm">
+                  <div>
+                    <div className="font-bold text-slate-900">{m.name}</div>
+                    <div className="text-xs text-slate-600">{m.instruction}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-extrabold text-emerald-700">{m.dosage}</div>
+                    <div className="text-xs text-slate-500">{m.duration}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {rx.testsRecommended?.length > 0 && (
+              <div className="text-xs text-slate-700">
+                <strong>Investigations Advised:</strong> {rx.testsRecommended.join(", ")}
+              </div>
+            )}
+
+            <div className="text-xs text-slate-700 border-t pt-3 flex flex-wrap justify-between gap-2">
+              <span><strong>Advice:</strong> {rx.advice}</span>
+              <strong>Follow-Up: After {rx.followUpDays} Days</strong>
+            </div>
+          </div>
+        ))}
+      </section>
     </main>
   );
 }
