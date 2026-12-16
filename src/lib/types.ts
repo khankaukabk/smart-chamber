@@ -10,6 +10,16 @@ export interface MedicineItem {
   duration: string;
 }
 
+export interface ClinicalProtocol {
+  id: string;
+  label: string;
+  diagnosis: string;
+  medicines: MedicineItem[];
+  tests: string[];
+  advice: string;
+  followUpDays: number;
+}
+
 export interface ChamberConfig {
   id: string;
   ownerUid: string;
@@ -40,7 +50,7 @@ export interface Appointment {
   serialNo: number;
   patientName: string;
   patientPhone: string;
-  accessPin: string; // 4-digit PIN for patient Rx privacy
+  accessPin: string;
   age: number;
   gender: "M" | "F";
   visitType: VisitType;
@@ -108,7 +118,6 @@ export function toWhatsAppBD(phone: string): string {
   return clean.startsWith("0") ? `88${clean}` : clean;
 }
 
-// 1-Click Clinical Presets for Fast 60-Second Consultations
 export const QUICK_COMPLAINTS = [
   "Hypertension Follow-Up",
   "Chest Tightness / Palpitations",
@@ -142,4 +151,60 @@ export const INITIAL_FAVORITE_MEDICINES: MedicineItem[] = [
   { name: "Tab. Napa Extend 665mg", dosage: "1 + 0 + 1", instruction: "After Meal", duration: "5 Days" },
   { name: "Tab. Concor 2.5mg", dosage: "1 + 0 + 0", instruction: "After Breakfast", duration: "1 Month" },
   { name: "Tab. Ecosprin 75mg", dosage: "0 + 1 + 0", instruction: "After Lunch", duration: "Continue" },
+];
+
+// 6-Second US EHR-Style 1-Click Clinical Protocol Bundles
+export const CLINICAL_PROTOCOLS: ClinicalProtocol[] = [
+  {
+    id: "htn-lipid",
+    label: "HTN + Dyslipidemia",
+    diagnosis: "Essential Hypertension with Dyslipidemia",
+    medicines: [
+      { name: "Tab. Bizoran 5/20", dosage: "0 + 0 + 1", instruction: "After Dinner", duration: "1 Month" },
+      { name: "Tab. Rosuva 10mg", dosage: "0 + 0 + 1", instruction: "After Dinner", duration: "1 Month" },
+      { name: "Cap. Sergel 20mg", dosage: "1 + 0 + 0", instruction: "30m Before Meal", duration: "14 Days" },
+    ],
+    tests: ["ECG (12 Lead)", "Fasting Lipid Profile", "Serum Creatinine"],
+    advice: "Restrict dietary salt (<5g/day) and saturated fats. Brisk walk 30 mins daily. Monitor home BP twice weekly.",
+    followUpDays: 30,
+  },
+  {
+    id: "cad-angina",
+    label: "Stable CAD / Chest Tightness",
+    diagnosis: "Stable Ischemic Heart Disease — Evaluation & Optimization",
+    medicines: [
+      { name: "Tab. Ecosprin 75mg", dosage: "0 + 1 + 0", instruction: "After Meal", duration: "Continue" },
+      { name: "Tab. Concor 2.5mg", dosage: "1 + 0 + 0", instruction: "After Breakfast", duration: "1 Month" },
+      { name: "Tab. Rosuva 10mg", dosage: "0 + 0 + 1", instruction: "After Dinner", duration: "1 Month" },
+      { name: "Cap. Sergel 20mg", dosage: "1 + 0 + 1", instruction: "30m Before Meal", duration: "1 Month" },
+    ],
+    tests: ["ECG (12 Lead)", "Echocardiogram (2D/Doppler)", "HbA1c & FBS", "Fasting Lipid Profile"],
+    advice: "Avoid strenuous exertion and heavy meals. Report immediately if chest pain persists >10 minutes at rest.",
+    followUpDays: 14,
+  },
+  {
+    id: "viral-fever",
+    label: "Acute Viral Fever & Cough",
+    diagnosis: "Acute Viral Febrile Illness with Upper Respiratory Tract Symptoms",
+    medicines: [
+      { name: "Tab. Napa Extend 665mg", dosage: "1 + 1 + 1", instruction: "After Meal", duration: "5 Days" },
+      { name: "Tab. Fexo 120mg", dosage: "0 + 0 + 1", instruction: "After Dinner", duration: "7 Days" },
+      { name: "Cap. Sergel 20mg", dosage: "1 + 0 + 1", instruction: "30m Before Meal", duration: "7 Days" },
+    ],
+    tests: ["CBC with ESR", "Urine R/M/E"],
+    advice: "Drink plenty of oral fluids, lukewarm water, and rest adequately. Tepid sponging if fever exceeds 101°F.",
+    followUpDays: 7,
+  },
+  {
+    id: "apd-gastritis",
+    label: "APD / Acute Gastritis",
+    diagnosis: "Acid Peptic Disease / Acute Gastroesophageal Reflux",
+    medicines: [
+      { name: "Cap. Sergel 20mg", dosage: "1 + 0 + 1", instruction: "30m Before Meal", duration: "1 Month" },
+      { name: "Susp. Gaviscon Liquid", dosage: "1 + 1 + 1", instruction: "After Meal", duration: "14 Days" },
+    ],
+    tests: ["SGPT / LFT", "CBC with ESR"],
+    advice: "Avoid spicy/oily food, late-night meals, tea/coffee on empty stomach, and NSAID painkillers. Elevate head end 2 hours post-dinner.",
+    followUpDays: 14,
+  },
 ];

@@ -12,9 +12,9 @@ import {
   getTodayBD,
   normalizeBDPhone,
 } from "@/lib/types";
-import { AlertTriangle, FileText, Lock, Printer, Search } from "lucide-react";
+import { Lock, Printer, Search } from "lucide-react";
 
-export default function PatientPortalVault() {
+export default function PatientRecordsGlassPage() {
   const { chamber } = useChamberAuth();
   const [today, setToday] = useState("");
   const [origin, setOrigin] = useState("");
@@ -69,55 +69,50 @@ export default function PatientPortalVault() {
   }
 
   return (
-    <main className="max-w-5xl mx-auto px-4 py-8 space-y-8">
-      {/* Live Queue Status Header */}
-      <section className="print:hidden bg-emerald-950 text-white rounded-3xl p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <span className="text-emerald-400 text-xs font-extrabold uppercase">
-            24/7 Self-Service Patient Portal
-          </span>
-          <h1 className="text-2xl font-extrabold">{chamber?.doctorName || "Specialist Chamber"}</h1>
-          <p className="text-xs text-slate-300">{chamber?.chamberName} • {chamber?.address}</p>
-          {chamber && chamber.activeDelayMinutes > 0 && (
-            <div className="mt-2 inline-flex items-center gap-1.5 bg-amber-400 text-slate-950 text-xs font-bold px-3 py-1 rounded-full">
-              <AlertTriangle className="w-3.5 h-3.5" /> Doctor running +{chamber.activeDelayMinutes}m late
-            </div>
-          )}
+    <main className="max-w-4xl mx-auto px-4 pt-8 pb-16 space-y-6">
+      {/* Header Glass Sheet */}
+      <section className="print:hidden liquid-glass rounded-[28px] p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="text-[12px] font-medium text-[#6e6e73]">Health Records & Live Queue</div>
+          <h1 className="text-2xl font-semibold text-[#1d1d1f] mt-0.5">
+            {chamber?.doctorName || "Specialist Chamber"}
+          </h1>
+          <p className="text-[13px] text-[#6e6e73]">{chamber?.chamberName}</p>
         </div>
         <div className="flex items-center gap-3">
-          <div className="bg-white/10 px-5 py-3 rounded-2xl text-center">
-            <div className="text-[11px] uppercase text-emerald-300 font-bold">Now In Room</div>
-            <div className="text-3xl font-extrabold">
-              {nowServing ? `#${String(nowServing.serialNo).padStart(2, "0")}` : "--"}
+          <div className="rounded-2xl bg-white/75 border border-white px-5 py-2.5 text-center">
+            <div className="text-[11px] text-[#6e6e73] font-medium">Now Serving</div>
+            <div className="text-2xl font-semibold text-[#0071e3] tabular">
+              {nowServing ? `#${String(nowServing.serialNo).padStart(2, "0")}` : "—"}
             </div>
           </div>
           <Link
             href="/"
-            className="bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-extrabold px-4 py-3 rounded-2xl text-xs"
+            className="apple-btn-primary font-semibold px-4 py-2.5 rounded-full text-[13px]"
           >
-            + Book Serial
+            Book Serial
           </Link>
         </div>
       </section>
 
-      {/* PIN-Protected Lookup */}
+      {/* PIN Lookup */}
       <form
         onSubmit={handleLookup}
-        className="print:hidden bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-end gap-3"
+        className="print:hidden liquid-glass rounded-[24px] p-5 flex flex-col sm:flex-row items-end gap-3"
       >
         <div className="w-full sm:flex-1">
-          <label className="text-xs font-bold text-slate-700">Registered Mobile Number</label>
+          <label className="text-[12px] font-medium text-[#515154]">Mobile Number</label>
           <input
             required
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="017XXXXXXXX"
-            className="w-full mt-1 px-3.5 py-2.5 border rounded-xl text-sm"
+            className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[14px] text-[14px] tabular"
           />
         </div>
         <div className="w-full sm:w-44">
-          <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-            <Lock className="w-3 h-3" /> 4-Digit Privacy PIN
+          <label className="text-[12px] font-medium text-[#515154] flex items-center gap-1">
+            <Lock className="w-3 h-3" /> 4-Digit PIN
           </label>
           <input
             required
@@ -125,20 +120,20 @@ export default function PatientPortalVault() {
             value={pin}
             onChange={(e) => setPin(e.target.value)}
             placeholder="Last 4 digits"
-            className="w-full mt-1 px-3.5 py-2.5 border rounded-xl text-sm"
+            className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[14px] text-[14px] tabular"
           />
         </div>
         <button
           type="submit"
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-emerald-700 text-white font-extrabold px-6 py-2.5 rounded-xl text-sm transition"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-[#1d1d1f] hover:bg-black text-white font-semibold px-6 py-2.5 rounded-full text-[13.5px] transition cursor-pointer"
         >
-          <Search className="w-4 h-4" /> Access My Records
+          <Search className="w-3.5 h-3.5" /> View Records
         </button>
       </form>
 
-      {/* Today's Active Serial Status for This Patient */}
+      {/* Active Serial Status */}
       {mySerials.length > 0 && (
-        <section className="print:hidden space-y-2">
+        <section className="print:hidden space-y-2.5">
           {mySerials.map((s) => {
             const ahead = appointments.filter(
               (a) =>
@@ -148,24 +143,22 @@ export default function PatientPortalVault() {
             return (
               <div
                 key={s.id}
-                className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3"
+                className="liquid-glass rounded-[24px] p-5 flex flex-wrap items-center justify-between gap-3 border-[#0071e3]/25"
               >
                 <div>
-                  <div className="text-xs font-extrabold uppercase text-emerald-800">
-                    Your Active Serial Today ({today})
-                  </div>
-                  <div className="text-lg font-extrabold text-slate-900">
-                    Serial #{String(s.serialNo).padStart(2, "0")} — {s.patientName}
+                  <div className="text-[12px] text-[#0071e3] font-medium">Today's Serial ({today})</div>
+                  <div className="text-lg font-semibold text-[#1d1d1f] tabular">
+                    #{String(s.serialNo).padStart(2, "0")} — {s.patientName}
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="bg-emerald-700 text-white text-xs font-bold px-3 py-1 rounded-full capitalize">
+                  <span className="bg-[#0071e3] text-white text-[11.5px] font-medium px-3 py-1 rounded-full capitalize">
                     {s.status.replace("_", " ")}
                   </span>
-                  <div className="text-xs text-emerald-900 font-semibold mt-1">
+                  <div className="text-[12px] text-[#6e6e73] mt-1 tabular">
                     {s.status === "completed"
-                      ? "Visit Completed"
-                      : `${ahead} patient(s) ahead (~${ahead * 8 + (chamber?.activeDelayMinutes || 0)} mins ETA)`}
+                      ? "Consultation completed"
+                      : `${ahead} ahead · ~${ahead * 8 + (chamber?.activeDelayMinutes || 0)} min wait`}
                   </div>
                 </div>
               </div>
@@ -174,77 +167,71 @@ export default function PatientPortalVault() {
         </section>
       )}
 
-      {/* Digital Prescriptions List */}
+      {/* Prescriptions */}
       <section className="space-y-4">
         {searched && myPrescriptions.length === 0 && (
-          <div className="bg-white p-10 rounded-3xl border border-slate-200 text-center text-sm text-slate-500">
-            No prescriptions found matching that mobile number and 4-digit PIN.
+          <div className="liquid-glass rounded-[24px] p-12 text-center text-[13.5px] text-[#6e6e73]">
+            No prescriptions found for that mobile number and PIN.
           </div>
         )}
 
         {myPrescriptions.map((rx) => (
-          <div
-            key={rx.id}
-            className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5"
-          >
-            <div className="flex items-start justify-between border-b-2 border-emerald-900 pb-4 gap-4">
+          <div key={rx.id} className="liquid-glass rounded-[28px] p-6 md:p-8 space-y-5">
+            <div className="flex items-start justify-between border-b border-black/10 pb-4 gap-4">
               <div>
-                <h2 className="text-xl font-extrabold text-emerald-950">{rx.doctorName}</h2>
-                <p className="text-xs font-bold text-slate-700">{rx.doctorQualifications}</p>
-                <p className="text-xs text-slate-500">
-                  BMDC Reg: {rx.bmdcRegNo} • {rx.chamberName}, {rx.chamberAddress}
+                <h2 className="text-xl font-semibold text-[#1d1d1f]">{rx.doctorName}</h2>
+                <p className="text-[12.5px] font-medium text-[#0071e3]">{rx.doctorQualifications}</p>
+                <p className="text-[12px] text-[#6e6e73]">
+                  BMDC Reg. {rx.bmdcRegNo} · {rx.chamberName}, {rx.chamberAddress}
                 </p>
               </div>
               <div className="flex items-center gap-3">
                 {rx.id && origin && (
-                  <QRCodeSVG value={`${origin}/verify?rx=${rx.id}`} size={58} />
+                  <QRCodeSVG value={`${origin}/verify?rx=${rx.id}`} size={54} />
                 )}
                 <button
                   onClick={() => window.print()}
-                  className="print:hidden inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2 rounded-xl"
+                  className="print:hidden inline-flex items-center gap-1.5 bg-black/[0.06] hover:bg-black/[0.1] text-[#1d1d1f] text-[12px] font-medium px-3.5 py-2 rounded-full"
                 >
-                  <Printer className="w-4 h-4" /> Print PDF
+                  <Printer className="w-3.5 h-3.5" /> Print PDF
                 </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap justify-between text-xs bg-slate-50 p-3 rounded-xl border border-slate-200 gap-2">
+            <div className="flex flex-wrap justify-between text-[12.5px] bg-white/60 p-3 rounded-2xl border border-white gap-2 tabular">
               <span><strong>Patient:</strong> {rx.patientName} ({rx.age}{rx.gender})</span>
-              <span><strong>Date:</strong> {rx.date} (Serial #{String(rx.serialNo).padStart(2, "0")})</span>
+              <span><strong>Date:</strong> {rx.date} (#{String(rx.serialNo).padStart(2, "0")})</span>
               <span><strong>Vitals:</strong> {rx.vitalsSummary}</span>
             </div>
 
-            <div className="text-xs text-slate-800">
-              <strong>Diagnosis:</strong> {rx.diagnosis}
+            <div className="text-[13.5px] text-[#1d1d1f]">
+              <span className="text-[#6e6e73]">Diagnosis:</span> <strong>{rx.diagnosis}</strong>
             </div>
 
             <div className="space-y-2">
-              <div className="text-xs font-extrabold uppercase text-emerald-800 flex items-center gap-1">
-                <FileText className="w-3.5 h-3.5" /> Prescribed Medications
-              </div>
               {rx.medicines.map((m, i) => (
-                <div key={i} className="p-3 rounded-xl border border-slate-200 flex justify-between items-center text-sm">
+                <div key={i} className="p-3.5 rounded-2xl bg-white/70 border border-white flex justify-between items-center text-[13.5px]">
                   <div>
-                    <div className="font-bold text-slate-900">{m.name}</div>
-                    <div className="text-xs text-slate-600">{m.instruction}</div>
+                    <div className="font-semibold text-[#1d1d1f]">{m.name}</div>
+                    <div className="text-[12px] text-[#6e6e73]">{m.instruction}</div>
                   </div>
-                  <div className="text-right">
-                    <div className="font-extrabold text-emerald-700">{m.dosage}</div>
-                    <div className="text-xs text-slate-500">{m.duration}</div>
+                  <div className="text-right tabular">
+                    <div className="font-semibold text-[#0071e3]">{m.dosage}</div>
+                    <div className="text-[12px] text-[#6e6e73]">{m.duration}</div>
                   </div>
                 </div>
               ))}
             </div>
 
             {rx.testsRecommended?.length > 0 && (
-              <div className="text-xs text-slate-700">
-                <strong>Investigations Advised:</strong> {rx.testsRecommended.join(", ")}
+              <div className="text-[12.5px] text-[#515154]">
+                <strong>Investigations:</strong> {rx.testsRecommended.join(", ")}
               </div>
             )}
 
-            <div className="text-xs text-slate-700 border-t pt-3 flex flex-wrap justify-between gap-2">
+            <div className="text-[12.5px] text-[#515154] border-t border-black/[0.06] pt-3 flex flex-wrap justify-between gap-2">
               <span><strong>Advice:</strong> {rx.advice}</span>
-              <strong>Follow-Up: After {rx.followUpDays} Days</strong>
+              <span className="font-semibold text-[#1d1d1f]">Follow-Up: {rx.followUpDays} Days</span>
             </div>
           </div>
         ))}

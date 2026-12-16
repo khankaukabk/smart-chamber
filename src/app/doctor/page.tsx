@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   addDoc,
@@ -13,10 +13,13 @@ import {
   where,
 } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
+import { toast } from "sonner";
 import { db } from "@/lib/firebase/client";
 import { useChamberAuth } from "@/context/AuthContext";
 import {
   Appointment,
+  CLINICAL_PROTOCOLS,
+  ClinicalProtocol,
   DOSAGE_CHIPS,
   DURATION_CHIPS,
   INITIAL_FAVORITE_MEDICINES,
@@ -29,20 +32,19 @@ import {
   toWhatsAppBD,
 } from "@/lib/types";
 import {
-  FileCheck2,
   History,
-  Lock,
   MessageCircle,
   PhoneCall,
   Plus,
   Printer,
-  Settings,
+  SlidersHorizontal,
   Trash2,
+  Tv,
   X,
 } from "lucide-react";
 
-export default function DoctorMonitorWorkspace() {
-  const { role, chamber, loading: authLoading } = useChamberAuth();
+export default function DoctorGlassWorkspace() {
+  const { chamber } = useChamberAuth();
   const [today, setToday] = useState("");
   const [origin, setOrigin] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -50,7 +52,6 @@ export default function DoctorMonitorWorkspace() {
   const [pastHistory, setPastHistory] = useState<Prescription[]>([]);
   const [savedRxId, setSavedRxId] = useState<string | null>(null);
 
-  // 1-Click e-Prescription State
   const [diagnosis, setDiagnosis] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [medicines, setMedicines] = useState<MedicineItem[]>([]);
@@ -61,7 +62,6 @@ export default function DoctorMonitorWorkspace() {
   const [followUpDays, setFollowUpDays] = useState(14);
   const [saving, setSaving] = useState(false);
 
-  // Chamber & Staff Settings Modal State
   const [showSettings, setShowSettings] = useState(false);
   const [editDoctorName, setEditDoctorName] = useState("");
   const [editQuals, setEditQuals] = useState("");
@@ -70,15 +70,12 @@ export default function DoctorMonitorWorkspace() {
   const [editHours, setEditHours] = useState("");
   const [editNewFee, setEditNewFee] = useState(1000);
   const [editFollowFee, setEditFollowFee] = useState(600);
-  const [editStaffEmails, setEditStaffEmails] = useState("");
   const [newFavName, setNewFavName] = useState("");
 
   useEffect(() => {
     const currentDay = getTodayBD();
     setToday(currentDay);
     setOrigin(window.location.origin);
-
-    if (role !== "doctor") return;
 
     const q = query(
       collection(db, "appointments"),
@@ -90,9 +87,9 @@ export default function DoctorMonitorWorkspace() {
       list.sort((a, b) => a.serialNo - b.serialNo);
       setAppointments(list);
     });
-  }, [role]);
+  }, []);
 
-  async function openConsultation(appt: Appointment) {
+  const openConsultation = useCallback(async (appt: Appointment) => {
     setSelectedAppt(appt);
     setSavedRxId(appt.prescriptionId || null);
     setDiagnosis(appt.vitals.chiefComplaint || "");
@@ -100,8 +97,9 @@ export default function DoctorMonitorWorkspace() {
     setMedicines([]);
     setSelectedTests([]);
 
-    if (appt.id && appt.status === "waiting") {
+    if (appt.id && (appt.status === "waiting" || appt.status === "en_route")) {
       await updateDoc(doc(db, "appointments", appt.id), { status: "in_room" });
+      toast.info(`Calling Serial #${String(appt.serialNo).padStart(2, "0")} — ${appt.patientName}`);
     }
 
     const q = query(
@@ -113,7 +111,6 @@ export default function DoctorMonitorWorkspace() {
     history.sort((a, b) => b.createdAt - a.createdAt);
     setPastHistory(history);
 
-    // If re-opening a completed Rx from today, prefill from latest
     if (appt.prescriptionId) {
       const existing = history.find((h) => h.id === appt.prescriptionId);
       if (existing) {
@@ -125,23 +122,44 @@ export default function DoctorMonitorWorkspace() {
         setFollowUpDays(existing.followUpDays);
       }
     }
-  }
+  }, []);
 
-  // 1-Click Call Next Patient
-  async function callNextPatient() {
+  const callNextPatient = useCallback(async () => {
     const next =
       appointments.find((a) => a.status === "waiting") ||
       appointments.find((a) => a.status === "en_route");
     if (next) {
       await openConsultation(next);
+    } else {
+      toast("No waiting patients in queue.");
     }
+  }, [appointments, openConsultation]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.altKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        callNextPatient();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [callNextPatient]);
+
+  function applyProtocolBundle(proto: ClinicalProtocol) {
+    setDiagnosis(proto.diagnosis);
+    setMedicines(proto.medicines.map((m) => ({ ...m })));
+    setSelectedTests([...proto.tests]);
+    setAdvice(proto.advice);
+    setFollowUpDays(proto.followUpDays);
+    toast.success(`Loaded ${proto.label}`);
   }
 
-  // 1-Click Repeat Previous Prescription Medicines
   function repeatLastPrescription(prev: Prescription) {
     setDiagnosis(prev.diagnosis);
     setMedicines(prev.medicines.map((m) => ({ ...m })));
     setSelectedTests(prev.testsRecommended || []);
+    toast.success("Copied previous prescription");
   }
 
   function toggleTestChip(testName: string) {
@@ -178,7 +196,7 @@ export default function DoctorMonitorWorkspace() {
         accessPin: selectedAppt.accessPin,
         age: selectedAppt.age,
         gender: selectedAppt.gender,
-        vitalsSummary: `BP ${selectedAppt.vitals.bp} | Pulse ${selectedAppt.vitals.pulse} | Wt ${selectedAppt.vitals.weight}`,
+        vitalsSummary: `BP ${selectedAppt.vitals.bp} · Pulse ${selectedAppt.vitals.pulse} · Wt ${selectedAppt.vitals.weight}`,
         diagnosis,
         clinicalNotes,
         medicines,
@@ -194,8 +212,9 @@ export default function DoctorMonitorWorkspace() {
         prescriptionId: docRef.id,
       });
       setSavedRxId(docRef.id);
+      toast.success("Prescription issued to patient records");
       if (shouldPrint) {
-        setTimeout(() => window.print(), 150);
+        setTimeout(() => window.print(), 180);
       }
     } finally {
       setSaving(false);
@@ -211,7 +230,6 @@ export default function DoctorMonitorWorkspace() {
     setEditHours(chamber.visitingHours);
     setEditNewFee(chamber.fees.new);
     setEditFollowFee(chamber.fees.follow_up);
-    setEditStaffEmails((chamber.staffEmails || []).join(", "));
     setShowSettings(true);
   }
 
@@ -225,11 +243,8 @@ export default function DoctorMonitorWorkspace() {
       visitingHours: editHours.trim(),
       "fees.new": Number(editNewFee) || 1000,
       "fees.follow_up": Number(editFollowFee) || 600,
-      staffEmails: editStaffEmails
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean),
     });
+    toast.success("Settings saved");
     setShowSettings(false);
   }
 
@@ -242,136 +257,210 @@ export default function DoctorMonitorWorkspace() {
         { name: newFavName.trim(), dosage: "1 + 0 + 1", instruction: "After Meal", duration: "14 Days" },
       ],
     });
+    toast.success(`Added ${newFavName.trim()}`);
     setNewFavName("");
-  }
-
-  if (authLoading) {
-    return <div className="p-16 text-center text-sm text-slate-500">Loading Doctor Monitor...</div>;
-  }
-
-  if (role !== "doctor") {
-    return (
-      <main className="max-w-md mx-auto px-4 py-16 text-center">
-        <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-lg space-y-4">
-          <Lock className="w-10 h-10 text-emerald-700 mx-auto" />
-          <h1 className="text-xl font-extrabold">Physician Privacy Lock</h1>
-          <p className="text-xs text-slate-500">
-            Clinical notes, prescription issuance, and revenue settings are restricted strictly to the chamber's Physician owner.
-          </p>
-          <Link
-            href="/login"
-            className="inline-block bg-emerald-600 text-white font-bold px-5 py-2.5 rounded-xl text-sm"
-          >
-            Physician Sign In →
-          </Link>
-        </div>
-      </main>
-    );
   }
 
   const favorites = chamber?.favoriteMedicines?.length
     ? chamber.favoriteMedicines
     : INITIAL_FAVORITE_MEDICINES;
-  const totalRevenue = appointments
-    .filter((a) => a.status !== "cancelled")
+
+  const validAppts = appointments.filter((a) => a.status !== "cancelled");
+  const totalRevenue = validAppts.reduce((s, a) => s + a.feeAmount, 0);
+  const completedCount = validAppts.filter((a) => a.status === "completed").length;
+  const digitalRevenue = validAppts
+    .filter((a) => a.paymentMethod !== "Cash")
     .reduce((s, a) => s + a.feeAmount, 0);
+  const completionPct = validAppts.length
+    ? Math.round((completedCount / validAppts.length) * 100)
+    : 0;
+
+  const statusBadge = (status: Appointment["status"]) => (
+    <span
+      className={`text-[11.5px] px-2.5 py-0.5 rounded-full font-medium capitalize ${status === "in_room"
+          ? "bg-[#0071e3] text-white"
+          : status === "waiting"
+            ? "bg-[#ff9f0a]/15 text-[#995c00]"
+            : status === "completed"
+              ? "bg-black/[0.06] text-[#6e6e73]"
+              : "bg-[#34c759]/15 text-[#1e7e34]"
+        }`}
+    >
+      {status.replace("_", " ")}
+    </span>
+  );
 
   return (
-    <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
-      {/* Top Physician Command Bar */}
-      <div className="print:hidden bg-slate-900 text-white p-6 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <main className="max-w-6xl mx-auto px-3.5 sm:px-4 pt-5 sm:pt-8 pb-6 space-y-5">
+      {/* Physician Glass Command Sheet */}
+      <div className="print:hidden liquid-glass rounded-[24px] sm:rounded-[28px] p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <span className="text-emerald-400 text-xs font-extrabold uppercase tracking-wider">
-            Today-Only Clinical Monitor • {today}
-          </span>
-          <h1 className="text-2xl font-extrabold mt-0.5">{chamber?.doctorName}</h1>
-          <p className="text-xs text-slate-400">
-            {appointments.filter((a) => a.status === "waiting").length} Waiting at Chamber •{" "}
-            {appointments.filter((a) => a.status === "completed").length} Completed Today
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="bg-white/10 px-4 py-2 rounded-2xl text-right">
-            <div className="text-[11px] text-slate-300">Today's Collection</div>
-            <div className="text-lg font-extrabold text-emerald-400">
-              BDT {totalRevenue.toLocaleString()}
-            </div>
+          <div className="flex items-center gap-2.5 text-[12px] text-[#6e6e73] font-medium tabular">
+            <span>Today's Active Patients · {today}</span>
+            <span className="hidden sm:inline px-2 py-0.5 rounded-md bg-black/[0.05] text-[#515154]">⌥ + N</span>
           </div>
-          <button
-            onClick={openSettingsModal}
-            className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-4 py-3 rounded-2xl transition"
-          >
-            <Settings className="w-4 h-4" /> Clinic & Staff Settings
-          </button>
+          <h1 className="text-xl sm:text-2xl font-semibold text-[#1d1d1f] mt-0.5">{chamber?.doctorName}</h1>
+        </div>
+
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <button
             onClick={callNextPatient}
-            className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-extrabold px-5 py-3 rounded-2xl text-sm transition shadow-lg"
+            className="col-span-2 sm:order-3 apple-btn-primary inline-flex items-center justify-center gap-2 font-semibold px-5 py-3 sm:py-2.5 rounded-full text-[14px] sm:text-[13.5px] cursor-pointer"
           >
-            <PhoneCall className="w-4 h-4" /> 1-Click Call Next Patient
+            <PhoneCall className="w-4 h-4" /> Call Next Patient
+          </button>
+          <Link
+            href="/tv"
+            target="_blank"
+            className="inline-flex items-center justify-center gap-1.5 bg-white/75 hover:bg-white border border-white text-[#1d1d1f] text-[12.5px] sm:text-[13px] font-medium px-3.5 py-2.5 rounded-full transition"
+          >
+            <Tv className="w-4 h-4 text-[#0071e3]" /> Lounge TV
+          </Link>
+          <button
+            onClick={openSettingsModal}
+            className="inline-flex items-center justify-center gap-1.5 bg-white/75 hover:bg-white border border-white text-[#1d1d1f] text-[12.5px] sm:text-[13px] font-medium px-3.5 py-2.5 rounded-full transition cursor-pointer"
+          >
+            <SlidersHorizontal className="w-4 h-4 text-[#515154]" /> Settings
           </button>
         </div>
       </div>
 
-      {/* Clutter-Free Today-Only Patient Table */}
-      <div className="print:hidden bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Telemetry Glass Cards */}
+      <div className="print:hidden grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="col-span-2 sm:col-span-1 liquid-glass rounded-[22px] p-4 sm:p-5 space-y-2">
+          <div className="flex justify-between text-[12px] font-medium text-[#6e6e73]">
+            <span>Consultations</span>
+            <span className="text-[#0071e3] tabular">{completionPct}%</span>
+          </div>
+          <div className="text-2xl font-semibold text-[#1d1d1f] tabular">
+            {completedCount} <span className="text-[14px] font-normal text-[#6e6e73]">of {validAppts.length}</span>
+          </div>
+          <div className="w-full h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
+            <div className="h-full bg-[#0071e3] transition-all" style={{ width: `${completionPct}%` }} />
+          </div>
+        </div>
+
+        <div className="liquid-glass rounded-[22px] p-4 sm:p-5 space-y-1">
+          <div className="text-[12px] font-medium text-[#6e6e73]">Collection</div>
+          <div className="text-xl sm:text-2xl font-semibold text-[#1d1d1f] tabular">৳{totalRevenue.toLocaleString()}</div>
+          <div className="text-[11.5px] text-[#0071e3] font-medium tabular">
+            Digital: ৳{digitalRevenue.toLocaleString()}
+          </div>
+        </div>
+
+        <div className="liquid-glass rounded-[22px] p-4 sm:p-5 space-y-1">
+          <div className="text-[12px] font-medium text-[#6e6e73]">Visit Mix</div>
+          <div className="text-xl sm:text-2xl font-semibold text-[#1d1d1f] tabular">
+            {validAppts.filter((a) => a.visitType === "new").length} New
+          </div>
+          <div className="text-[11.5px] text-[#6e6e73] tabular">
+            {validAppts.filter((a) => a.visitType === "follow_up").length} Follow ·{" "}
+            {validAppts.filter((a) => a.visitType === "report").length} Report
+          </div>
+        </div>
+      </div>
+
+      {/* MOBILE PHONE VIEW: Tactile Apple Health Patient Cards (No Horizontal Table Scroll) */}
+      <div className="print:hidden md:hidden space-y-3">
+        {appointments.length === 0 ? (
+          <div className="liquid-glass rounded-[24px] p-10 text-center text-[#6e6e73] text-[13.5px]">
+            No patients in today's queue ({today}).
+          </div>
+        ) : (
+          appointments.map((a) => (
+            <div
+              key={a.id}
+              className={`liquid-glass rounded-[24px] p-4 space-y-3 ${a.status === "in_room" ? "ring-2 ring-[#0071e3]/40" : ""
+                }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-lg font-semibold tabular text-[#1d1d1f]">
+                  #{String(a.serialNo).padStart(2, "0")}
+                </span>
+                {statusBadge(a.status)}
+              </div>
+
+              <div>
+                <div className="font-semibold text-[15.5px] text-[#1d1d1f]">
+                  {a.patientName}, {a.age}{a.gender}
+                </div>
+                <div className="text-[12.5px] text-[#6e6e73] capitalize tabular">
+                  {a.visitType.replace("_", "-")} · {a.patientPhone}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-white/60 border border-white p-3 text-[12.5px] space-y-0.5">
+                <div className="font-medium text-[#1d1d1f]">{a.vitals.chiefComplaint}</div>
+                <div className="text-[#6e6e73] tabular">
+                  BP {a.vitals.bp} · Pulse {a.vitals.pulse} · Wt {a.vitals.weight}
+                </div>
+              </div>
+
+              <button
+                onClick={() => openConsultation(a)}
+                className={`w-full py-2.5 rounded-full text-[13.5px] font-semibold transition ${a.status === "completed"
+                    ? "bg-black/[0.06] text-[#1d1d1f]"
+                    : "apple-btn-primary"
+                  }`}
+              >
+                {a.status === "completed" ? "View / Print Prescription" : "Open 1-Tap Prescription"}
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* DESKTOP / TABLET VIEW: Clean 4-Column Clinical Table */}
+      <div className="print:hidden hidden md:block liquid-glass rounded-[28px] overflow-hidden">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-slate-100/80 text-slate-600 text-xs uppercase border-b border-slate-200">
-              <th className="py-3.5 px-5">Serial & Status</th>
-              <th className="py-3.5 px-5">Patient</th>
-              <th className="py-3.5 px-5">Vitals & Chief Complaint</th>
-              <th className="py-3.5 px-5 text-right">1-Click Action</th>
+            <tr className="border-b border-black/[0.06] text-[#6e6e73] text-[12px] font-medium">
+              <th className="py-3.5 px-6 font-medium">Serial</th>
+              <th className="py-3.5 px-6 font-medium">Patient</th>
+              <th className="py-3.5 px-6 font-medium">Vitals & Reason</th>
+              <th className="py-3.5 px-6 text-right font-medium">Consultation</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-sm">
+          <tbody className="divide-y divide-black/[0.05] text-[14px]">
             {appointments.length === 0 ? (
               <tr>
-                <td colSpan={4} className="p-14 text-center text-slate-500">
-                  No patients booked for today ({today}) yet. Walk-ins from Front Desk and online serials appear here in real time.
+                <td colSpan={4} className="p-16 text-center text-[#6e6e73] text-[13.5px]">
+                  No patients in today's queue ({today}).
                 </td>
               </tr>
             ) : (
               appointments.map((a) => (
                 <tr
                   key={a.id}
-                  className={a.status === "in_room" ? "bg-emerald-50/80" : "hover:bg-slate-50"}
+                  className={a.status === "in_room" ? "bg-[#0071e3]/[0.06]" : "hover:bg-white/45 transition"}
                 >
-                  <td className="py-4 px-5 font-extrabold">
-                    <span className="text-base mr-2">#{String(a.serialNo).padStart(2, "0")}</span>
-                    <span
-                      className={`text-xs px-2.5 py-0.5 rounded-full font-bold capitalize ${a.status === "in_room"
-                          ? "bg-emerald-600 text-white"
-                          : a.status === "waiting"
-                            ? "bg-amber-100 text-amber-900"
-                            : a.status === "completed"
-                              ? "bg-slate-200 text-slate-700"
-                              : "bg-blue-100 text-blue-800"
-                        }`}
-                    >
-                      {a.status.replace("_", " ")}
-                    </span>
+                  <td className="py-4 px-6 font-semibold tabular">
+                    <span className="text-[15px] mr-2.5">#{String(a.serialNo).padStart(2, "0")}</span>
+                    {statusBadge(a.status)}
                   </td>
-                  <td className="py-4 px-5">
-                    <div className="font-bold text-slate-900">
+                  <td className="py-4 px-6">
+                    <div className="font-semibold text-[#1d1d1f]">
                       {a.patientName}, {a.age}{a.gender}
                     </div>
-                    <div className="text-xs text-slate-500 capitalize">
-                      {a.visitType.replace("_", "-")} • {a.patientPhone}
+                    <div className="text-[12px] text-[#6e6e73] capitalize tabular">
+                      {a.visitType.replace("_", "-")} · {a.patientPhone}
                     </div>
                   </td>
-                  <td className="py-4 px-5">
-                    <div className="font-semibold text-slate-800">{a.vitals.chiefComplaint}</div>
-                    <div className="text-xs text-slate-500">
-                      BP: {a.vitals.bp} • Pulse: {a.vitals.pulse} • Temp: {a.vitals.temp} • Wt: {a.vitals.weight}
+                  <td className="py-4 px-6">
+                    <div className="font-medium text-[#1d1d1f]">{a.vitals.chiefComplaint}</div>
+                    <div className="text-[12px] text-[#6e6e73] tabular">
+                      BP {a.vitals.bp} · Pulse {a.vitals.pulse} · Temp {a.vitals.temp} · Wt {a.vitals.weight}
                     </div>
                   </td>
-                  <td className="py-4 px-5 text-right">
+                  <td className="py-4 px-6 text-right">
                     <button
                       onClick={() => openConsultation(a)}
-                      className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition"
+                      className={`px-4 py-2 rounded-full text-[12.5px] font-semibold transition cursor-pointer ${a.status === "completed"
+                          ? "bg-black/[0.06] hover:bg-black/[0.1] text-[#1d1d1f]"
+                          : "bg-[#1d1d1f] hover:bg-[#0071e3] text-white"
+                        }`}
                     >
-                      <FileCheck2 className="w-4 h-4" />
-                      {a.status === "completed" ? "Re-Open / Print Rx" : "1-Click Prescribe"}
+                      {a.status === "completed" ? "View Rx" : "Prescribe"}
                     </button>
                   </td>
                 </tr>
@@ -381,30 +470,34 @@ export default function DoctorMonitorWorkspace() {
         </table>
       </div>
 
-      {/* 1-Click e-Prescription Drawer & Printable QR Letterhead */}
+      {/* Responsive Full-Screen Mobile / Slide-Over Desktop Prescription Drawer */}
       {selectedAppt && chamber && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex justify-end print:static print:bg-white">
-          <div className="bg-white w-full max-w-5xl h-full overflow-y-auto p-6 md:p-8 space-y-5 print:max-w-none print:p-2 print:overflow-visible">
-            {/* Official Prescription Letterhead */}
-            <div className="flex items-start justify-between border-b-2 border-emerald-900 pb-4 gap-4">
-              <div>
-                <h2 className="text-2xl font-extrabold text-emerald-950">{chamber.doctorName}</h2>
-                <p className="text-xs font-bold text-slate-700">{chamber.qualifications}</p>
-                <p className="text-xs text-slate-600">
-                  {chamber.specialty} • BMDC Reg No: {chamber.bmdcRegNo}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {chamber.chamberName} — {chamber.address} • Tel: {chamber.phone}
-                </p>
+        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-md flex justify-end print:static print:bg-white print:backdrop-blur-none">
+          <div className="bg-white/95 backdrop-blur-2xl w-full max-w-5xl h-full overflow-y-auto p-4 sm:p-7 md:p-9 pb-28 sm:pb-10 space-y-5 shadow-2xl border-l border-white print:max-w-none print:p-2 print:shadow-none print:overflow-visible">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between border-b border-black/15 pb-4 gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-semibold text-[#1d1d1f]">{chamber.doctorName}</h2>
+                  <p className="text-[12.5px] sm:text-[13px] font-medium text-[#0071e3]">{chamber.qualifications}</p>
+                  <p className="text-[12px] text-[#6e6e73]">
+                    {chamber.specialty} · BMDC Reg. {chamber.bmdcRegNo}
+                  </p>
+                  <p className="text-[11.5px] text-[#6e6e73] mt-0.5">
+                    {chamber.chamberName} — {chamber.address}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedAppt(null)}
+                  className="sm:hidden p-2 rounded-full bg-black/[0.06] text-[#1d1d1f] shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between sm:justify-end gap-2.5">
                 {savedRxId && origin && (
                   <div className="text-center">
-                    <QRCodeSVG value={`${origin}/verify?rx=${savedRxId}`} size={64} />
-                    <span className="text-[9px] font-bold text-emerald-800 block mt-0.5">
-                      QR VERIFIED
-                    </span>
+                    <QRCodeSVG value={`${origin}/verify?rx=${savedRxId}`} size={52} />
                   </div>
                 )}
                 <div className="flex items-center gap-2 print:hidden">
@@ -413,93 +506,93 @@ export default function DoctorMonitorWorkspace() {
                       href={`https://wa.me/${toWhatsAppBD(
                         selectedAppt.patientPhone
                       )}?text=${encodeURIComponent(
-                        `Digital Prescription from ${chamber.doctorName}: Verify & view at ${origin}/verify?rx=${savedRxId} (Patient Portal PIN: ${selectedAppt.accessPin})`
+                        `Digital Prescription from ${chamber.doctorName}: ${origin}/verify?rx=${savedRxId} (PIN: ${selectedAppt.accessPin})`
                       )}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-bold px-3 py-2 rounded-xl"
+                      className="inline-flex items-center gap-1.5 bg-[#34c759]/15 text-[#1e7e34] text-[12px] font-semibold px-3 py-2 rounded-full"
                     >
-                      <MessageCircle className="w-4 h-4" /> WhatsApp Rx
+                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                     </a>
                   )}
                   <button
                     onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2 rounded-xl"
+                    className="inline-flex items-center gap-1.5 bg-black/[0.06] text-[#1d1d1f] text-[12px] font-medium px-3.5 py-2 rounded-full"
                   >
-                    <Printer className="w-4 h-4" /> Print
+                    <Printer className="w-3.5 h-3.5" /> Print
                   </button>
                   <button
                     onClick={() => setSelectedAppt(null)}
-                    className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
+                    className="hidden sm:inline-flex p-2 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-[#515154]"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Patient Strip */}
-            <div className="bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200 flex flex-wrap justify-between text-xs gap-2">
-              <div>
-                <strong>Patient:</strong> {selectedAppt.patientName} ({selectedAppt.age}
-                {selectedAppt.gender})
+            {/* 1-Click Clinical Protocol Pills */}
+            <div className="print:hidden rounded-2xl bg-[#0071e3]/[0.06] border border-[#0071e3]/15 p-3.5 space-y-2">
+              <div className="text-[12px] font-medium text-[#0071e3]">
+                1-Tap Clinical Protocols
               </div>
-              <div>
-                <strong>Serial:</strong> #{String(selectedAppt.serialNo).padStart(2, "0")}
-              </div>
-              <div>
-                <strong>Vitals:</strong> BP {selectedAppt.vitals.bp} | Pulse {selectedAppt.vitals.pulse} | Wt{" "}
-                {selectedAppt.vitals.weight}
-              </div>
-              <div>
-                <strong>Date:</strong> {today}
+              <div className="flex flex-wrap gap-1.5">
+                {CLINICAL_PROTOCOLS.map((proto) => (
+                  <button
+                    key={proto.id}
+                    type="button"
+                    onClick={() => applyProtocolBundle(proto)}
+                    className="bg-white hover:bg-[#0071e3] hover:text-white text-[#1d1d1f] border border-black/[0.08] px-3 py-1.5 rounded-full text-[12px] font-medium shadow-2xs transition cursor-pointer"
+                  >
+                    {proto.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Longitudinal History + 1-Click Repeat Last Rx */}
+            <div className="rounded-2xl bg-black/[0.03] px-3.5 py-2.5 grid grid-cols-2 sm:flex sm:flex-wrap justify-between text-[12px] text-[#515154] gap-2 tabular">
+              <div><strong className="text-[#1d1d1f]">Patient:</strong> {selectedAppt.patientName} ({selectedAppt.age}{selectedAppt.gender})</div>
+              <div><strong className="text-[#1d1d1f]">Serial:</strong> #{String(selectedAppt.serialNo).padStart(2, "0")}</div>
+              <div className="col-span-2 sm:col-auto"><strong className="text-[#1d1d1f]">Vitals:</strong> BP {selectedAppt.vitals.bp} · Pulse {selectedAppt.vitals.pulse} · Wt {selectedAppt.vitals.weight}</div>
+              <div><strong className="text-[#1d1d1f]">Date:</strong> {today}</div>
+            </div>
+
             {pastHistory.length > 0 && (
-              <div className="print:hidden bg-amber-50 border border-amber-200 rounded-2xl p-3.5 space-y-2">
-                <div className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
-                  <History className="w-4 h-4" /> Longitudinal Patient History ({pastHistory.length} Past Visits)
+              <div className="print:hidden rounded-2xl bg-black/[0.03] p-3.5 space-y-2">
+                <div className="text-[12px] font-semibold text-[#515154] flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5" /> Past Visits ({pastHistory.length})
                 </div>
-                <div className="space-y-1.5">
-                  {pastHistory.slice(0, 3).map((h) => (
-                    <div
-                      key={h.id}
-                      className="text-xs bg-white p-2.5 rounded-xl border border-amber-100 flex items-center justify-between gap-2"
-                    >
-                      <div>
-                        <strong>{h.date}:</strong> {h.diagnosis} —{" "}
-                        {h.medicines.map((m) => m.name).join(", ")}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => repeatLastPrescription(h)}
-                        className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-1 rounded-lg shrink-0"
-                      >
-                        1-Click Copy Rx
-                      </button>
+                {pastHistory.slice(0, 2).map((h) => (
+                  <div
+                    key={h.id}
+                    className="text-[12px] bg-white p-2.5 rounded-xl border border-black/[0.06] flex items-center justify-between gap-2"
+                  >
+                    <div className="truncate">
+                      <span className="font-semibold">{h.date}:</span> {h.diagnosis}
                     </div>
-                  ))}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => repeatLastPrescription(h)}
+                      className="text-[#0071e3] font-semibold px-2.5 py-1 rounded-full bg-[#0071e3]/10 shrink-0"
+                    >
+                      Repeat
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* Two-Column Prescription Layout */}
             <div className="grid md:grid-cols-12 gap-6">
-              {/* Left Column: 1-Click Diagnosis & Lab Test Chips */}
-              <div className="md:col-span-4 space-y-4 md:border-r md:pr-5 border-slate-200">
+              <div className="md:col-span-4 space-y-4 md:border-r md:pr-5 border-black/[0.08]">
                 <div>
-                  <label className="text-xs font-extrabold uppercase text-slate-600">
-                    Diagnosis / Complaints
-                  </label>
-                  <div className="print:hidden flex flex-wrap gap-1 mt-1.5 mb-2">
+                  <label className="text-[12px] font-semibold text-[#515154]">Diagnosis</label>
+                  <div className="print:hidden flex flex-wrap gap-1.5 mt-1.5 mb-2">
                     {QUICK_COMPLAINTS.map((c) => (
                       <button
                         key={c}
                         type="button"
                         onClick={() => setDiagnosis((d) => (d ? `${d}, ${c}` : c))}
-                        className="text-[11px] bg-slate-100 hover:bg-emerald-100 text-slate-700 px-2 py-0.5 rounded-md font-semibold"
+                        className="text-[11.5px] bg-black/[0.04] text-[#1d1d1f] px-2.5 py-1 rounded-full font-medium"
                       >
                         + {c}
                       </button>
@@ -509,36 +602,32 @@ export default function DoctorMonitorWorkspace() {
                     rows={2}
                     value={diagnosis}
                     onChange={(e) => setDiagnosis(e.target.value)}
-                    className="w-full p-2.5 border rounded-xl text-sm font-medium"
+                    className="liquid-inset w-full p-2.5 rounded-xl"
                   />
                 </div>
 
                 <div className="print:hidden">
-                  <label className="text-xs font-extrabold uppercase text-slate-600">
-                    Private Clinical Notes (Hidden on Print)
-                  </label>
+                  <label className="text-[12px] font-semibold text-[#515154]">Private Physician Notes</label>
                   <textarea
                     rows={2}
                     value={clinicalNotes}
                     onChange={(e) => setClinicalNotes(e.target.value)}
-                    placeholder="Internal observations..."
-                    className="w-full mt-1 p-2.5 border rounded-xl text-xs"
+                    placeholder="Not shown on printed Rx"
+                    className="liquid-inset w-full mt-1 p-2.5 rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-extrabold uppercase text-slate-600">
-                    Investigations Advised
-                  </label>
-                  <div className="print:hidden flex flex-wrap gap-1 mt-1.5">
+                  <label className="text-[12px] font-semibold text-[#515154]">Investigations</label>
+                  <div className="print:hidden flex flex-wrap gap-1.5 mt-1.5">
                     {QUICK_TESTS.map((t) => (
                       <button
                         key={t}
                         type="button"
                         onClick={() => toggleTestChip(t)}
-                        className={`text-[11px] px-2 py-1 rounded-lg font-bold border transition ${selectedTests.includes(t)
-                            ? "bg-emerald-700 text-white border-emerald-700"
-                            : "bg-slate-50 text-slate-700 border-slate-200"
+                        className={`text-[11.5px] px-2.5 py-1 rounded-full font-medium transition cursor-pointer ${selectedTests.includes(t)
+                            ? "bg-[#1d1d1f] text-white"
+                            : "bg-black/[0.04] text-[#515154]"
                           }`}
                       >
                         {t}
@@ -546,7 +635,7 @@ export default function DoctorMonitorWorkspace() {
                     ))}
                   </div>
                   {selectedTests.length > 0 && (
-                    <ul className="mt-2 space-y-1 text-xs font-semibold text-slate-800 list-disc list-inside">
+                    <ul className="mt-2.5 space-y-1 text-[12.5px] text-[#1d1d1f] list-disc list-inside">
                       {selectedTests.map((t) => (
                         <li key={t}>{t}</li>
                       ))}
@@ -555,11 +644,10 @@ export default function DoctorMonitorWorkspace() {
                 </div>
               </div>
 
-              {/* Right Column: 1-Click Medicine Favorites & Dosage Chips */}
               <div className="md:col-span-8 space-y-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-2xl font-serif font-extrabold text-emerald-950">Rx</span>
+                    <span className="text-xl font-semibold text-[#1d1d1f]">Rx</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -570,20 +658,19 @@ export default function DoctorMonitorWorkspace() {
                           duration: "7 Days",
                         })
                       }
-                      className="print:hidden inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700 hover:underline"
+                      className="print:hidden inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#0071e3]"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Blank Medicine
+                      <Plus className="w-3.5 h-3.5" /> Add Medication
                     </button>
                   </div>
 
-                  {/* 1-Click Favorite Medicine Bar */}
-                  <div className="print:hidden flex flex-wrap gap-1.5 bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-100">
+                  <div className="print:hidden flex flex-wrap gap-1.5">
                     {favorites.map((fav, i) => (
                       <button
                         key={i}
                         type="button"
                         onClick={() => addMedicineChip(fav)}
-                        className="text-xs bg-white hover:bg-emerald-600 hover:text-white text-emerald-950 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold transition shadow-2xs"
+                        className="text-[12px] bg-black/[0.04] active:bg-[#1d1d1f] active:text-white sm:hover:bg-[#1d1d1f] sm:hover:text-white text-[#1d1d1f] px-3 py-1.5 rounded-full font-medium transition cursor-pointer"
                       >
                         + {fav.name}
                       </button>
@@ -591,134 +678,131 @@ export default function DoctorMonitorWorkspace() {
                   </div>
                 </div>
 
-                {/* Prescribed Medicines List */}
-                <div className="space-y-3">
+                {/* Responsive Medicine Cards: Stacked cleanly on Phone, 12-Col on Tablet/Desktop */}
+                <div className="space-y-2.5">
                   {medicines.length === 0 && (
-                    <div className="print:hidden text-xs text-slate-400 py-4 text-center border border-dashed rounded-xl">
-                      Tap any favorite medicine chip above to add in 1 click.
+                    <div className="print:hidden text-[13px] text-[#6e6e73] py-6 text-center border border-dashed border-black/15 rounded-2xl">
+                      Tap a clinical protocol or medication chip above.
                     </div>
                   )}
                   {medicines.map((m, idx) => (
-                    <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2">
+                    <div key={idx} className="p-3.5 rounded-2xl bg-black/[0.025] border border-black/[0.06] space-y-2.5">
                       <div className="grid grid-cols-12 gap-2 items-center">
                         <input
                           value={m.name}
                           onChange={(e) => updateMed(idx, "name", e.target.value)}
-                          placeholder="Tab. Brand 10mg"
-                          className="col-span-5 px-2.5 py-1.5 border rounded-lg text-sm font-bold bg-white"
-                        />
-                        <input
-                          value={m.dosage}
-                          onChange={(e) => updateMed(idx, "dosage", e.target.value)}
-                          className="col-span-3 px-2 py-1.5 border rounded-lg text-xs text-center font-extrabold bg-white"
-                        />
-                        <input
-                          value={m.duration}
-                          onChange={(e) => updateMed(idx, "duration", e.target.value)}
-                          className="col-span-3 px-2 py-1.5 border rounded-lg text-xs text-center font-semibold bg-white"
+                          placeholder="Medication & strength"
+                          className="col-span-10 sm:col-span-5 px-3 py-2 sm:py-1.5 rounded-xl font-semibold bg-white border border-black/[0.08]"
                         />
                         <button
                           type="button"
                           onClick={() => setMedicines((prev) => prev.filter((_, i) => i !== idx))}
-                          className="col-span-1 text-rose-500 hover:text-rose-700 flex justify-center print:hidden"
+                          className="col-span-2 sm:hidden text-[#ff3b30] flex justify-center py-2 print:hidden"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        <input
+                          value={m.dosage}
+                          onChange={(e) => updateMed(idx, "dosage", e.target.value)}
+                          className="col-span-6 sm:col-span-3 px-2 py-2 sm:py-1.5 rounded-xl text-center font-semibold bg-white border border-black/[0.08] tabular"
+                        />
+                        <input
+                          value={m.duration}
+                          onChange={(e) => updateMed(idx, "duration", e.target.value)}
+                          className="col-span-6 sm:col-span-3 px-2 py-2 sm:py-1.5 rounded-xl text-center font-medium bg-white border border-black/[0.08]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMedicines((prev) => prev.filter((_, i) => i !== idx))}
+                          className="hidden sm:flex sm:col-span-1 text-[#ff3b30] justify-center print:hidden"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
 
-                      {/* 1-Click Quick Dosage / Meal / Duration Chips */}
                       <div className="print:hidden flex flex-wrap gap-1 items-center">
                         {DOSAGE_CHIPS.map((d) => (
                           <button
                             key={d}
                             type="button"
                             onClick={() => updateMed(idx, "dosage", d)}
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${m.dosage === d ? "bg-slate-900 text-white" : "bg-slate-200/70 text-slate-700"
+                            className={`text-[11px] px-2.5 py-1 rounded-full font-medium tabular ${m.dosage === d ? "bg-[#1d1d1f] text-white" : "bg-white text-[#515154]"
                               }`}
                           >
                             {d}
                           </button>
                         ))}
-                        <span className="text-slate-300 mx-0.5">|</span>
                         {MEAL_CHIPS.map((meal) => (
                           <button
                             key={meal}
                             type="button"
                             onClick={() => updateMed(idx, "instruction", meal)}
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${m.instruction === meal
-                                ? "bg-emerald-700 text-white"
-                                : "bg-slate-200/70 text-slate-700"
+                            className={`text-[11px] px-2.5 py-1 rounded-full font-medium ${m.instruction === meal ? "bg-[#0071e3] text-white" : "bg-white text-[#515154]"
                               }`}
                           >
                             {meal}
                           </button>
                         ))}
-                        <span className="text-slate-300 mx-0.5">|</span>
                         {DURATION_CHIPS.map((dur) => (
                           <button
                             key={dur}
                             type="button"
                             onClick={() => updateMed(idx, "duration", dur)}
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${m.duration === dur ? "bg-slate-900 text-white" : "bg-slate-200/70 text-slate-700"
+                            className={`text-[11px] px-2.5 py-1 rounded-full font-medium ${m.duration === dur ? "bg-[#1d1d1f] text-white" : "bg-white text-[#515154]"
                               }`}
                           >
                             {dur}
                           </button>
                         ))}
                       </div>
-                      <div className="text-xs text-slate-600 font-medium">
-                        Instruction: {m.instruction}
-                      </div>
+                      <div className="text-[12px] text-[#6e6e73]">{m.instruction}</div>
                     </div>
                   ))}
                 </div>
 
                 <div>
-                  <label className="text-xs font-extrabold uppercase text-slate-600">
-                    Advice & Lifestyle Instructions
-                  </label>
+                  <label className="text-[12px] font-semibold text-[#515154]">Clinical Advice</label>
                   <textarea
                     rows={2}
                     value={advice}
                     onChange={(e) => setAdvice(e.target.value)}
-                    className="w-full mt-1 p-2.5 border rounded-xl text-xs"
+                    className="liquid-inset w-full mt-1 p-2.5 rounded-xl"
                   />
                 </div>
 
-                {/* 1-Click Follow-Up Chips & Issue Buttons */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-black/[0.08]">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-bold">Follow-Up:</span>
+                    <span className="text-[12.5px] font-medium text-[#515154]">Follow-Up:</span>
                     {[7, 14, 30, 60, 90].map((d) => (
                       <button
                         key={d}
                         type="button"
                         onClick={() => setFollowUpDays(d)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold print:hidden ${followUpDays === d ? "bg-slate-900 text-white" : "bg-slate-100"
+                        className={`px-3 py-1 rounded-full text-[12px] font-medium tabular print:hidden ${followUpDays === d ? "bg-[#1d1d1f] text-white" : "bg-black/[0.05] text-[#515154]"
                           }`}
                       >
                         {d}d
                       </button>
                     ))}
-                    <span className="hidden print:inline text-xs font-bold">After {followUpDays} Days</span>
+                    <span className="hidden print:inline text-[12.5px] font-semibold">After {followUpDays} Days</span>
                   </div>
 
-                  <div className="print:hidden flex items-center gap-2">
+                  <div className="print:hidden grid grid-cols-2 sm:flex items-center gap-2.5">
                     <button
                       type="button"
                       disabled={saving}
                       onClick={() => saveAndCompleteRx(false)}
-                      className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-4 py-2.5 rounded-xl text-xs"
+                      className="bg-[#1d1d1f] text-white font-medium px-4 py-3 sm:py-2.5 rounded-full text-[13.5px] cursor-pointer"
                     >
-                      {saving ? "Saving..." : "Save Digital Rx"}
+                      {saving ? "Saving..." : "Save Rx"}
                     </button>
                     <button
                       type="button"
                       disabled={saving}
                       onClick={() => saveAndCompleteRx(true)}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-5 py-2.5 rounded-xl text-xs shadow-md"
+                      className="apple-btn-primary font-semibold px-5 py-3 sm:py-2.5 rounded-full text-[13.5px] cursor-pointer"
                     >
-                      Save & 1-Click Print QR Rx
+                      Save & Print
                     </button>
                   </div>
                 </div>
@@ -728,115 +812,107 @@ export default function DoctorMonitorWorkspace() {
         </div>
       )}
 
-      {/* Chamber, Fee, Staff & Favorite Medicines Settings Modal */}
+      {/* Practice Settings Glass Modal */}
       {showSettings && chamber && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={saveChamberSettings}
-            className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-4"
+            className="liquid-glass bg-white/95 rounded-t-[28px] sm:rounded-[32px] max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-4"
           >
-            <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-extrabold">Chamber Letterhead, Fees & Staff Access</h2>
-              <button type="button" onClick={() => setShowSettings(false)}>
-                <X className="w-5 h-5 text-slate-500" />
+            <div className="flex items-center justify-between border-b border-black/[0.08] pb-3">
+              <h2 className="text-[18px] font-semibold text-[#1d1d1f]">Practice Settings</h2>
+              <button type="button" onClick={() => setShowSettings(false)} className="p-2 rounded-full bg-black/[0.05]">
+                <X className="w-4 h-4 text-[#515154]" />
               </button>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            <div className="grid sm:grid-cols-2 gap-3 text-[12.5px]">
               <div>
-                <label className="font-bold">Doctor Name</label>
+                <label className="font-medium text-[#515154]">Physician Name</label>
                 <input
                   value={editDoctorName}
                   onChange={(e) => setEditDoctorName(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
+                  className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold">Chamber Name</label>
+                <label className="font-medium text-[#515154]">Chamber Name</label>
                 <input
                   value={editChamberName}
                   onChange={(e) => setEditChamberName(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
+                  className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="font-bold">Qualifications</label>
+                <label className="font-medium text-[#515154]">Qualifications</label>
                 <input
                   value={editQuals}
                   onChange={(e) => setEditQuals(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
+                  className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold">Address</label>
+                <label className="font-medium text-[#515154]">Address</label>
                 <input
                   value={editAddress}
                   onChange={(e) => setEditAddress(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
+                  className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold">Visiting Hours</label>
+                <label className="font-medium text-[#515154]">Hours</label>
                 <input
                   value={editHours}
                   onChange={(e) => setEditHours(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
+                  className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl"
                 />
               </div>
-              <div>
-                <label className="font-bold">New Visit Fee (BDT)</label>
-                <input
-                  type="number"
-                  value={editNewFee}
-                  onChange={(e) => setEditNewFee(Number(e.target.value))}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-bold">Follow-Up Fee (BDT)</label>
-                <input
-                  type="number"
-                  value={editFollowFee}
-                  onChange={(e) => setEditFollowFee(Number(e.target.value))}
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="font-bold">Authorized Front-Desk Staff Emails (comma-separated)</label>
-                <input
-                  value={editStaffEmails}
-                  onChange={(e) => setEditStaffEmails(e.target.value)}
-                  placeholder="desk@clinic.com, receptionist@gmail.com"
-                  className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
-                />
+              <div className="grid grid-cols-2 gap-2.5 sm:col-span-2">
+                <div>
+                  <label className="font-medium text-[#515154]">New Fee (৳)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={editNewFee}
+                    onChange={(e) => setEditNewFee(Number(e.target.value))}
+                    className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl tabular"
+                  />
+                </div>
+                <div>
+                  <label className="font-medium text-[#515154]">Follow-Up Fee (৳)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={editFollowFee}
+                    onChange={(e) => setEditFollowFee(Number(e.target.value))}
+                    className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-xl tabular"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="border-t pt-3 space-y-2">
-              <label className="text-xs font-bold block">Add New 1-Click Favorite Medicine</label>
+            <div className="border-t border-black/[0.08] pt-3 space-y-2">
+              <label className="text-[12.5px] font-medium text-[#515154] block">Add Favorite Medication</label>
               <div className="flex gap-2">
                 <input
                   value={newFavName}
                   onChange={(e) => setNewFavName(e.target.value)}
                   placeholder="e.g. Tab. Monas 10mg"
-                  className="flex-1 px-3 py-2 border rounded-xl text-sm"
+                  className="liquid-inset flex-1 px-3 py-2.5 rounded-xl"
                 />
                 <button
                   type="button"
                   onClick={addCustomFavoriteMedicine}
-                  className="bg-slate-900 text-white text-xs font-bold px-4 rounded-xl"
+                  className="bg-[#1d1d1f] text-white text-[13px] font-medium px-5 rounded-full"
                 >
-                  + Add Chip
+                  Add
                 </button>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="submit"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-6 py-2.5 rounded-xl text-sm"
-              >
-                Save Chamber Settings
+            <div className="pt-2">
+              <button type="submit" className="apple-btn-primary w-full sm:w-auto font-semibold px-6 py-3 rounded-full text-[14px]">
+                Save Changes
               </button>
             </div>
           </form>

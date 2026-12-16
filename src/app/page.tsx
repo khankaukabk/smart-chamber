@@ -10,6 +10,8 @@ import {
   runTransaction,
   where,
 } from "firebase/firestore";
+import { QRCodeSVG } from "qrcode.react";
+import { toast } from "sonner";
 import { db } from "@/lib/firebase/client";
 import { useChamberAuth } from "@/context/AuthContext";
 import {
@@ -19,24 +21,22 @@ import {
   getTodayBD,
   normalizeBDPhone,
 } from "@/lib/types";
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  FileCheck2,
-  MapPin,
-  Phone,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { Check, Clock, MapPin, Phone, ChevronRight } from "lucide-react";
 
-export default function CommercialHomePage() {
-  const { chamber, loading } = useChamberAuth();
+interface ConfirmedPass {
+  serial: number;
+  pin: string;
+  patientName: string;
+  phone: string;
+  etaMins: number;
+}
+
+export default function AppleGlassHomePage() {
+  const { chamber } = useChamberAuth();
   const [today, setToday] = useState("");
+  const [origin, setOrigin] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
 
-  // 1-Click Patient Booking State
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [age, setAge] = useState("");
@@ -45,11 +45,12 @@ export default function CommercialHomePage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("bKash");
   const [paymentRef, setPaymentRef] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [confirmed, setConfirmed] = useState<{ serial: number; pin: string } | null>(null);
+  const [confirmed, setConfirmed] = useState<ConfirmedPass | null>(null);
 
   useEffect(() => {
     const currentDay = getTodayBD();
     setToday(currentDay);
+    setOrigin(window.location.origin);
 
     const q = query(
       collection(db, "appointments"),
@@ -64,7 +65,9 @@ export default function CommercialHomePage() {
   }, []);
 
   const inRoom = appointments.find((a) => a.status === "in_room");
-  const waitingCount = appointments.filter((a) => a.status === "waiting" || a.status === "en_route").length;
+  const waitingCount = appointments.filter(
+    (a) => a.status === "waiting" || a.status === "en_route"
+  ).length;
 
   async function handleQuickBook(e: React.FormEvent) {
     e.preventDefault();
@@ -99,7 +102,7 @@ export default function CommercialHomePage() {
             temp: "-",
             weight: "-",
             spo2: "-",
-            chiefComplaint: "Online Serial Booking",
+            chiefComplaint: "Online Appointment",
           },
           feeAmount: chamber.fees[visitType],
           paymentMethod,
@@ -110,297 +113,327 @@ export default function CommercialHomePage() {
         } satisfies Appointment);
       });
 
-      setConfirmed({ serial: assigned, pin });
+      const etaMins = waitingCount * 8 + (chamber.activeDelayMinutes || 0);
+      setConfirmed({
+        serial: assigned,
+        pin,
+        patientName: name.trim(),
+        phone: cleanPhone,
+        etaMins,
+      });
+      toast.success(`Serial #${String(assigned).padStart(2, "0")} reserved`);
       setName("");
       setPaymentRef("");
+    } catch {
+      toast.error("Unable to reserve serial. Check connection.");
     } finally {
       setSubmitting(false);
     }
   }
 
-  if (!loading && !chamber) {
-    return (
-      <main className="max-w-4xl mx-auto px-4 py-16">
-        <div className="bg-gradient-to-br from-emerald-950 to-slate-900 text-white rounded-3xl p-8 md:p-12 shadow-xl space-y-6">
-          <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" /> First-Time Commercial Activation
-          </span>
-          <h1 className="text-3xl md:text-5xl font-extrabold leading-tight">
-            Activate Your Paperless Medical Chamber
-          </h1>
-          <p className="text-slate-300 text-base md:text-lg max-w-2xl">
-            Welcome to your live GrowShare Smart Medical Chamber server. Sign in as the Physician / Clinic Owner to configure your letterhead, BMDC registration, consultation fees, and staff desk accounts in one click.
-          </p>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-extrabold px-6 py-3.5 rounded-xl transition"
-          >
-            Claim Doctor Account & Activate Clinic <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
   return (
-    <main className="max-w-7xl mx-auto px-4 py-8 md:py-12 space-y-10">
-      <div className="grid lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Doctor Profile & Live Queue Status */}
-        <section className="lg:col-span-7 space-y-6">
-          <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 text-white rounded-3xl p-7 md:p-10 shadow-xl space-y-6">
+    <main className="max-w-6xl mx-auto px-3.5 sm:px-4 pt-5 sm:pt-8 pb-6">
+      <div className="grid lg:grid-cols-12 gap-5 sm:gap-7 items-start">
+        {/* Right on Desktop / FIRST on Mobile Phone: Instant Booking Sheet */}
+        <section className="lg:col-span-5 lg:order-2">
+          {confirmed ? (
+            <div className="liquid-glass rounded-[28px] sm:rounded-[32px] p-5 sm:p-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[12px] text-[#6e6e73] font-medium">{today}</div>
+                  <div className="text-[17px] font-semibold text-[#1d1d1f]">Appointment Pass</div>
+                </div>
+                <span className="w-8 h-8 rounded-full bg-[#34c759]/15 text-[#248a3d] flex items-center justify-center">
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                </span>
+              </div>
+
+              <div className="rounded-[22px] bg-white/75 border border-white p-4 sm:p-5 flex items-center justify-between">
+                <div>
+                  <div className="text-[12px] text-[#6e6e73]">Serial Number</div>
+                  <div className="text-4xl sm:text-5xl font-semibold text-[#1d1d1f] tabular mt-0.5">
+                    #{String(confirmed.serial).padStart(2, "0")}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[12px] text-[#6e6e73]">Estimated Wait</div>
+                  <div className="text-lg sm:text-xl font-semibold text-[#0071e3] tabular mt-0.5">
+                    ~{confirmed.etaMins} min
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-[13px]">
+                <div className="rounded-2xl bg-white/55 border border-white/80 p-3">
+                  <span className="text-[#6e6e73] text-[11.5px] block">Patient</span>
+                  <span className="font-semibold text-[#1d1d1f] truncate block">{confirmed.patientName}</span>
+                </div>
+                <div className="rounded-2xl bg-white/55 border border-white/80 p-3">
+                  <span className="text-[#6e6e73] text-[11.5px] block">Records PIN</span>
+                  <span className="font-semibold text-[#0071e3] tabular">{confirmed.pin}</span>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-black/[0.06] flex items-center justify-between gap-3">
+                <div className="space-y-2">
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Present this pass at reception or follow the live queue online.
+                  </p>
+                  <div className="flex gap-4 text-[13px]">
+                    <Link href="/patient" className="text-[#0071e3] font-semibold hover:underline">
+                      Open Records
+                    </Link>
+                    <button
+                      onClick={() => setConfirmed(null)}
+                      className="text-[#6e6e73] hover:text-[#1d1d1f] font-medium"
+                    >
+                      New Booking
+                    </button>
+                  </div>
+                </div>
+                {origin && (
+                  <div className="p-2 bg-white rounded-2xl border border-black/[0.06] shrink-0">
+                    <QRCodeSVG value={`${origin}/patient?phone=${confirmed.phone}`} size={64} />
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="liquid-glass rounded-[28px] sm:rounded-[32px] p-5 sm:p-8 space-y-5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[20px] sm:text-[22px] font-semibold text-[#1d1d1f]">Reserve a Serial</h2>
+                  <p className="text-[12.5px] text-[#6e6e73] mt-0.5">
+                    Live queue: <strong>{inRoom ? `Serving #${String(inRoom.serialNo).padStart(2, "0")}` : `${waitingCount} ahead`}</strong>
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-[#0071e3]/10 text-[#0071e3] text-[12px] font-semibold tabular shrink-0">
+                  Next #{String(appointments.length + 1).padStart(2, "0")}
+                </span>
+              </div>
+
+              <form onSubmit={handleQuickBook} className="space-y-4">
+                <div>
+                  <label className="text-[12.5px] font-medium text-[#515154]">Visit Type</label>
+                  <div className="apple-segment-track grid grid-cols-3 gap-1 mt-1.5">
+                    {(
+                      [
+                        ["new", "New", chamber?.fees.new ?? 1000],
+                        ["follow_up", "Follow-Up", chamber?.fees.follow_up ?? 600],
+                        ["report", "Report", chamber?.fees.report ?? 0],
+                      ] as const
+                    ).map(([key, label, fee]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setVisitType(key)}
+                        className={`py-2 px-1.5 rounded-[11px] text-center transition-all cursor-pointer ${visitType === key ? "apple-segment-active" : "text-[#515154]"
+                          }`}
+                      >
+                        <div className="text-[11.5px] sm:text-[12px] font-medium truncate">{label}</div>
+                        <div className="text-[12px] font-semibold tabular">৳{fee}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[12.5px] font-medium text-[#515154]">Patient Name</label>
+                    <input
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Full name"
+                      className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[14px]"
+                    />
+                  </div>
+
+                  {/* Mobile-First 2-Row Split -> Desktop 12-Col */}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-6">
+                      <label className="text-[12.5px] font-medium text-[#515154]">Mobile Number</label>
+                      <input
+                        required
+                        type="tel"
+                        inputMode="numeric"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="017XXXXXXXX"
+                        className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[14px] tabular"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5 sm:col-span-6">
+                      <div>
+                        <label className="text-[12.5px] font-medium text-[#515154]">Age</label>
+                        <input
+                          required
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={120}
+                          value={age}
+                          onChange={(e) => setAge(e.target.value)}
+                          placeholder="Yrs"
+                          className="liquid-inset w-full mt-1 px-3 py-2.5 rounded-[14px] tabular"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[12.5px] font-medium text-[#515154]">Sex</label>
+                        <div className="apple-segment-track grid grid-cols-2 mt-1 h-[42px] items-center">
+                          {(["M", "F"] as const).map((g) => (
+                            <button
+                              key={g}
+                              type="button"
+                              onClick={() => setGender(g)}
+                              className={`h-full rounded-[10px] text-[12.5px] font-semibold transition ${gender === g ? "apple-segment-active" : "text-[#515154]"
+                                }`}
+                            >
+                              {g}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[12.5px] font-medium text-[#515154]">Payment Method</label>
+                  <div className="apple-segment-track grid grid-cols-4 gap-1 mt-1.5">
+                    {(["bKash", "Nagad", "Card", "Cash"] as PaymentMethod[]).map((pm) => (
+                      <button
+                        key={pm}
+                        type="button"
+                        onClick={() => setPaymentMethod(pm)}
+                        className={`py-2 rounded-[10px] text-[12px] font-medium transition cursor-pointer ${paymentMethod === pm ? "apple-segment-active font-semibold" : "text-[#515154]"
+                          }`}
+                      >
+                        {pm}
+                      </button>
+                    ))}
+                  </div>
+                  {paymentMethod !== "Cash" && (chamber?.fees[visitType] ?? 0) > 0 && (
+                    <input
+                      value={paymentRef}
+                      onChange={(e) => setPaymentRef(e.target.value)}
+                      placeholder={`${paymentMethod} Transaction ID (Optional)`}
+                      className="liquid-inset w-full mt-2.5 px-3.5 py-2 rounded-[12px]"
+                    />
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting || !today}
+                  className="apple-btn-primary w-full font-semibold py-3.5 rounded-full text-[15px] disabled:opacity-50 cursor-pointer mt-1"
+                >
+                  {submitting
+                    ? "Reserving..."
+                    : `Reserve Serial #${String(appointments.length + 1).padStart(2, "0")}`}
+                </button>
+              </form>
+            </div>
+          )}
+        </section>
+
+        {/* Left on Desktop / Second on Phone: Physician Profile & Live Telemetry */}
+        <section className="lg:col-span-7 lg:order-1 space-y-5">
+          <div className="liquid-glass rounded-[28px] sm:rounded-[32px] p-6 sm:p-10 space-y-6 sm:space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 px-3 py-1 rounded-full text-xs font-bold">
-                BMDC Verified Specialist Chamber
-              </span>
-              <span
-                className={`text-xs font-bold px-3 py-1 rounded-full ${chamber?.isChamberOpen !== false
-                    ? "bg-emerald-500 text-emerald-950"
-                    : "bg-rose-500 text-white"
-                  }`}
-              >
-                {chamber?.isChamberOpen !== false ? "Booking Open 24/7" : "Chamber Closed Today"}
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/70 border border-white text-[12px] font-medium text-[#515154]">
+                <span className="w-2 h-2 rounded-full bg-[#34c759]" />
+                Online Booking Open
+              </div>
+              <span className="text-[12px] text-[#6e6e73] tabular">
+                BMDC Reg. {chamber?.bmdcRegNo}
               </span>
             </div>
 
-            <div className="space-y-2">
-              <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">
-                {chamber?.doctorName}
+            <div className="space-y-1.5 sm:space-y-2">
+              <h1 className="text-2xl sm:text-3xl md:text-[42px] font-semibold tracking-tight text-[#1d1d1f] leading-[1.12]">
+                {chamber?.doctorName || "Prof. Dr. Tareq Mahmud"}
               </h1>
-              <p className="text-emerald-300 font-semibold text-sm md:text-base">
+              <p className="text-[14px] sm:text-[15px] font-medium text-[#0071e3]">
                 {chamber?.qualifications}
               </p>
-              <p className="text-slate-300 text-sm">
-                {chamber?.specialty} • BMDC Reg: {chamber?.bmdcRegNo}
-              </p>
+              <p className="text-[13px] sm:text-[14px] text-[#6e6e73]">{chamber?.specialty}</p>
             </div>
 
             {chamber && chamber.activeDelayMinutes > 0 && (
-              <div className="bg-amber-400 text-slate-950 px-4 py-3 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 shrink-0" />
-                Live Doctor ETA Update: Chamber starts +{chamber.activeDelayMinutes} mins late due to Hospital OT / Traffic.
+              <div className="rounded-2xl bg-[#ff9f0a]/12 border border-[#ff9f0a]/30 px-4 py-3 text-[13px] font-medium text-[#8a5300]">
+                Schedule update: Consultation starts +{chamber.activeDelayMinutes} minutes later today.
               </div>
             )}
 
-            {/* Live Queue Board */}
-            <div className="grid grid-cols-3 gap-3 pt-2">
-              <div className="bg-white/10 backdrop-blur rounded-2xl p-4">
-                <div className="text-[11px] uppercase text-emerald-300 font-bold">Now Serving</div>
-                <div className="text-2xl md:text-3xl font-extrabold mt-1">
-                  {inRoom ? `#${String(inRoom.serialNo).padStart(2, "0")}` : "--"}
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
+              <div className="rounded-[20px] bg-white/65 border border-white/80 p-3.5 sm:p-4 shadow-2xs">
+                <div className="text-[11px] sm:text-[12px] text-[#6e6e73] font-medium">Serving</div>
+                <div className="text-2xl sm:text-3xl font-semibold text-[#1d1d1f] mt-1 tabular">
+                  {inRoom ? `#${String(inRoom.serialNo).padStart(2, "0")}` : "—"}
                 </div>
               </div>
-              <div className="bg-white/10 backdrop-blur rounded-2xl p-4">
-                <div className="text-[11px] uppercase text-emerald-300 font-bold">In Queue</div>
-                <div className="text-2xl md:text-3xl font-extrabold mt-1">{waitingCount}</div>
+              <div className="rounded-[20px] bg-white/65 border border-white/80 p-3.5 sm:p-4 shadow-2xs">
+                <div className="text-[11px] sm:text-[12px] text-[#6e6e73] font-medium">In Queue</div>
+                <div className="text-2xl sm:text-3xl font-semibold text-[#1d1d1f] mt-1 tabular">
+                  {waitingCount}
+                </div>
               </div>
-              <div className="bg-white/10 backdrop-blur rounded-2xl p-4">
-                <div className="text-[11px] uppercase text-emerald-300 font-bold">Next Serial</div>
-                <div className="text-2xl md:text-3xl font-extrabold mt-1 text-emerald-400">
+              <div className="rounded-[20px] bg-[#0071e3]/[0.08] border border-[#0071e3]/20 p-3.5 sm:p-4">
+                <div className="text-[11px] sm:text-[12px] text-[#0071e3] font-medium">Next</div>
+                <div className="text-2xl sm:text-3xl font-semibold text-[#0071e3] mt-1 tabular">
                   #{String(appointments.length + 1).padStart(2, "0")}
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/10 grid sm:grid-cols-2 gap-3 text-xs text-slate-300">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="pt-4 sm:pt-5 border-t border-black/[0.06] grid sm:grid-cols-2 gap-2.5 sm:gap-3 text-[13px] text-[#515154]">
+              <div className="flex items-start gap-2">
+                <MapPin className="w-4 h-4 text-[#0071e3] shrink-0 mt-0.5" />
                 <span>{chamber?.chamberName}, {chamber?.address}</span>
               </div>
               <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
+                <Clock className="w-4 h-4 text-[#0071e3] shrink-0" />
                 <span>{chamber?.visitingHours}</span>
               </div>
-              {chamber?.phone && (
-                <div className="flex items-center gap-2">
-                  <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Help Desk: {chamber.phone}</span>
-                </div>
-              )}
               <div className="flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <Link href="/patient" className="underline text-emerald-300 font-semibold">
-                  Download My Digital Prescription →
+                <Phone className="w-4 h-4 text-[#0071e3] shrink-0" />
+                <a href={`tel:${chamber?.phone}`} className="tabular hover:underline">
+                  {chamber?.phone}
+                </a>
+              </div>
+              <div className="flex items-center">
+                <Link
+                  href="/patient"
+                  className="inline-flex items-center gap-0.5 text-[#0071e3] font-medium hover:underline"
+                >
+                  Digital Prescriptions <ChevronRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
             </div>
           </div>
 
-          {/* Patient Benefits Strip */}
-          <div className="grid sm:grid-cols-3 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="text-xs font-extrabold uppercase text-emerald-700">Zero Queue Waiting</div>
-              <p className="text-xs text-slate-600 mt-1">
-                Track the live serial on your phone from home and arrive right before your turn.
-              </p>
-            </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="text-xs font-extrabold uppercase text-emerald-700">100% Typed QR Rx</div>
-              <p className="text-xs text-slate-600 mt-1">
-                Crystal-clear typed medicine instructions with QR pharmacy verification—never lose a slip.
-              </p>
-            </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="text-xs font-extrabold uppercase text-emerald-700">Strict Medical Privacy</div>
-              <p className="text-xs text-slate-600 mt-1">
-                PIN-protected cloud records accessible exclusively by you and your physician.
-              </p>
-            </div>
+          <div className="grid sm:grid-cols-3 gap-3.5">
+            {[
+              {
+                title: "Live Queue Telemetry",
+                desc: "Track active serial progress in real time from your phone before leaving home.",
+              },
+              {
+                title: "Typed Digital Rx",
+                desc: "Legible dosage schedules with instant QR verification for any pharmacy.",
+              },
+              {
+                title: "Private Record Vault",
+                desc: "Protected by your 4-digit PIN with lifetime cloud access.",
+              },
+            ].map((item) => (
+              <div key={item.title} className="liquid-glass rounded-[22px] p-4 sm:p-5 space-y-1">
+                <h3 className="font-semibold text-[14px] text-[#1d1d1f]">{item.title}</h3>
+                <p className="text-[12.5px] text-[#6e6e73] leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
           </div>
-        </section>
-
-        {/* Right Column: 1-Click Instant Serial Booking Card */}
-        <section className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 shadow-lg p-6 md:p-8 space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
-                Instant Online Serial
-              </span>
-              <h2 className="text-xl font-extrabold text-slate-900">Book Today's Appointment</h2>
-            </div>
-            <ShieldCheck className="w-7 h-7 text-emerald-600" />
-          </div>
-
-          {confirmed && (
-            <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 space-y-1.5">
-              <div className="flex items-center gap-2 text-emerald-900 font-extrabold text-base">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                Serial #{String(confirmed.serial).padStart(2, "0")} Confirmed!
-              </div>
-              <p className="text-xs text-emerald-800">
-                Your Prescription Access PIN is <strong>{confirmed.pin}</strong> (last 4 digits of your mobile).
-              </p>
-              <Link
-                href="/patient"
-                className="inline-block text-xs font-bold text-emerald-700 underline pt-1"
-              >
-                Track Live Queue & View Prescriptions →
-              </Link>
-            </div>
-          )}
-
-          <form onSubmit={handleQuickBook} className="space-y-4">
-            {/* 1-Click Visit Type Chips */}
-            <div>
-              <label className="text-xs font-bold text-slate-700">1. Tap Visit Type</label>
-              <div className="grid grid-cols-3 gap-2 mt-1.5">
-                {(
-                  [
-                    ["new", "New Visit", chamber?.fees.new ?? 1000],
-                    ["follow_up", "Follow-Up", chamber?.fees.follow_up ?? 600],
-                    ["report", "Report Show", chamber?.fees.report ?? 0],
-                  ] as const
-                ).map(([key, label, fee]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setVisitType(key)}
-                    className={`p-2.5 rounded-xl border text-left transition ${visitType === key
-                        ? "bg-emerald-950 text-white border-emerald-950 shadow-sm"
-                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                      }`}
-                  >
-                    <div className="text-xs font-bold">{label}</div>
-                    <div className="text-sm font-extrabold mt-0.5">BDT {fee}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div className="sm:col-span-2">
-                <label className="text-xs font-bold text-slate-700">Patient Full Name</label>
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Enter patient's full name"
-                  className="w-full mt-1 px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-700">Mobile Number (BD)</label>
-                <input
-                  required
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="017XXXXXXXX"
-                  className="w-full mt-1 px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs font-bold text-slate-700">Age</label>
-                  <input
-                    required
-                    type="number"
-                    min={0}
-                    max={120}
-                    value={age}
-                    onChange={(e) => setAge(e.target.value)}
-                    placeholder="Yrs"
-                    className="w-full mt-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700">Sex</label>
-                  <div className="grid grid-cols-2 gap-1 mt-1">
-                    {(["M", "F"] as const).map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => setGender(g)}
-                        className={`py-2.5 rounded-xl text-xs font-bold border ${gender === g
-                            ? "bg-emerald-700 text-white border-emerald-700"
-                            : "bg-slate-50 text-slate-700 border-slate-200"
-                          }`}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 1-Click Payment Channel Chips */}
-            <div>
-              <label className="text-xs font-bold text-slate-700">2. Tap Payment Method</label>
-              <div className="grid grid-cols-4 gap-2 mt-1.5">
-                {(["bKash", "Nagad", "Card", "Cash"] as PaymentMethod[]).map((pm) => (
-                  <button
-                    key={pm}
-                    type="button"
-                    onClick={() => setPaymentMethod(pm)}
-                    className={`py-2 rounded-xl text-xs font-bold border transition ${paymentMethod === pm
-                        ? "bg-emerald-700 text-white border-emerald-700"
-                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                      }`}
-                  >
-                    {pm}
-                  </button>
-                ))}
-              </div>
-              {paymentMethod !== "Cash" && (chamber?.fees[visitType] ?? 0) > 0 && (
-                <input
-                  value={paymentRef}
-                  onChange={(e) => setPaymentRef(e.target.value)}
-                  placeholder={`${paymentMethod} TrxID / Last 4 Digits (Optional)`}
-                  className="w-full mt-2 px-3.5 py-2 border border-slate-200 rounded-xl text-xs"
-                />
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting || !today || chamber?.isChamberOpen === false}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-md transition"
-            >
-              {submitting
-                ? "Confirming Serial..."
-                : `Confirm Serial #${String(appointments.length + 1).padStart(2, "0")} Now`}
-            </button>
-          </form>
         </section>
       </div>
     </main>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import {
   collection,
   doc,
@@ -13,6 +12,7 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
+import { toast } from "sonner";
 import { db } from "@/lib/firebase/client";
 import { useChamberAuth } from "@/context/AuthContext";
 import {
@@ -24,24 +24,15 @@ import {
   normalizeBDPhone,
   toWhatsAppBD,
 } from "@/lib/types";
-import {
-  Clock,
-  Download,
-  Lock,
-  MessageCircle,
-  PlusCircle,
-  Search,
-  Wallet,
-} from "lucide-react";
+import { Download, MessageCircle, Search } from "lucide-react";
 
-export default function FrontDeskWorkspace() {
-  const { role, chamber, loading: authLoading } = useChamberAuth();
+export default function FrontDeskGlassPage() {
+  const { chamber } = useChamberAuth();
   const [today, setToday] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // 1-Click Walk-In State
   const [patientPhone, setPatientPhone] = useState("");
   const [patientName, setPatientName] = useState("");
   const [age, setAge] = useState("35");
@@ -59,8 +50,6 @@ export default function FrontDeskWorkspace() {
     const currentDay = getTodayBD();
     setToday(currentDay);
 
-    if (role !== "doctor" && role !== "staff") return;
-
     const q = query(
       collection(db, "appointments"),
       where("chamberId", "==", "primary"),
@@ -71,9 +60,8 @@ export default function FrontDeskWorkspace() {
       list.sort((a, b) => a.serialNo - b.serialNo);
       setAppointments(list);
     });
-  }, [role]);
+  }, []);
 
-  // 1-Click Returning Patient Auto-Fill by Mobile Number
   async function autoLookupPatient(rawPhone: string) {
     setPatientPhone(rawPhone);
     const clean = normalizeBDPhone(rawPhone);
@@ -90,6 +78,7 @@ export default function FrontDeskWorkspace() {
         setAge(String(prev.age));
         setGender(prev.gender);
         setVisitType("follow_up");
+        toast.info(`Returning patient: ${prev.patientName}`);
       }
     }
   }
@@ -104,15 +93,16 @@ export default function FrontDeskWorkspace() {
       const pin = cleanPhone.slice(-4) || "1234";
       const counterRef = doc(db, "chambers", "primary", "dailyCounters", activeDay);
       const apptRef = doc(collection(db, "appointments"));
+      let assigned = 1;
 
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(counterRef);
-        const nextSerial = snap.exists() ? (snap.data().lastSerial || 0) + 1 : 1;
-        tx.set(counterRef, { lastSerial: nextSerial }, { merge: true });
+        assigned = snap.exists() ? (snap.data().lastSerial || 0) + 1 : 1;
+        tx.set(counterRef, { lastSerial: assigned }, { merge: true });
         tx.set(apptRef, {
           chamberId: "primary",
           date: activeDay,
-          serialNo: nextSerial,
+          serialNo: assigned,
           patientName: patientName.trim(),
           patientPhone: cleanPhone,
           accessPin: pin,
@@ -126,7 +116,7 @@ export default function FrontDeskWorkspace() {
             temp,
             weight,
             spo2: "98%",
-            chiefComplaint: chiefComplaint.trim() || "Walk-in Consultation",
+            chiefComplaint: chiefComplaint.trim() || "Consultation",
           },
           feeAmount: chamber.fees[visitType],
           paymentMethod,
@@ -136,6 +126,7 @@ export default function FrontDeskWorkspace() {
         } satisfies Appointment);
       });
 
+      toast.success(`Checked in Serial #${String(assigned).padStart(2, "0")}`);
       setPatientName("");
       setPatientPhone("");
       setChiefComplaint("");
@@ -156,10 +147,12 @@ export default function FrontDeskWorkspace() {
       paymentStatus: "paid",
     });
     setEditingVitalsId(null);
+    toast.success("Vitals updated");
   }
 
   async function broadcastDelay(mins: number) {
     await updateDoc(doc(db, "chambers", "primary"), { activeDelayMinutes: mins });
+    toast.info(mins === 0 ? "Schedule set to On Time" : `Broadcasted +${mins}m delay`);
   }
 
   function exportDailyLedgerCSV() {
@@ -179,32 +172,8 @@ export default function FrontDeskWorkspace() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `chamber-ledger-${today}.csv`;
+    link.download = `ledger-${today}.csv`;
     link.click();
-  }
-
-  if (authLoading) {
-    return <div className="p-16 text-center text-sm text-slate-500">Loading Front Desk...</div>;
-  }
-
-  if (role !== "staff" && role !== "doctor") {
-    return (
-      <main className="max-w-md mx-auto px-4 py-16 text-center">
-        <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-lg space-y-4">
-          <Lock className="w-10 h-10 text-emerald-700 mx-auto" />
-          <h1 className="text-xl font-extrabold">Authorized Staff Only</h1>
-          <p className="text-xs text-slate-500">
-            Sign in with an authorized Front-Desk or Physician account to manage serials and daily fee collections.
-          </p>
-          <Link
-            href="/login"
-            className="inline-block bg-emerald-600 text-white font-bold px-5 py-2.5 rounded-xl text-sm"
-          >
-            Go to Staff / Doctor Login →
-          </Link>
-        </div>
-      </main>
-    );
   }
 
   const paidAppointments = appointments.filter((a) => a.status !== "cancelled");
@@ -220,28 +189,34 @@ export default function FrontDeskWorkspace() {
   );
 
   return (
-    <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
-      {/* Top Action Bar */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-extrabold uppercase text-emerald-700">
-            1-Click Front Desk Operations • {today}
-          </span>
-          <h1 className="text-xl font-extrabold text-slate-900">
-            {chamber?.chamberName} — Queue & Billing Desk
-          </h1>
+    <main className="max-w-6xl mx-auto px-3.5 sm:px-4 pt-5 sm:pt-8 pb-6 space-y-5">
+      {/* Header Sheet */}
+      <div className="liquid-glass rounded-[24px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[12px] font-medium text-[#6e6e73] tabular">Reception Desk · {today}</div>
+            <h1 className="text-xl sm:text-2xl font-semibold text-[#1d1d1f] mt-0.5">
+              Queue & Daily Ledger
+            </h1>
+          </div>
+          <button
+            onClick={exportDailyLedgerCSV}
+            className="lg:hidden inline-flex items-center gap-1.5 bg-[#1d1d1f] text-white text-[12px] font-medium px-3.5 py-2 rounded-full"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-slate-100 p-1.5 rounded-xl text-xs">
-            <Clock className="w-4 h-4 text-slate-600 ml-1" />
-            <span className="font-bold mr-1">Doctor ETA:</span>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="apple-segment-track flex items-center gap-1 w-full sm:w-auto justify-between">
+            <span className="text-[12px] font-medium text-[#6e6e73] px-2.5">ETA</span>
             {[0, 15, 30, 60].map((m) => (
               <button
                 key={m}
                 onClick={() => broadcastDelay(m)}
-                className={`px-2.5 py-1 rounded-lg font-bold transition ${(chamber?.activeDelayMinutes || 0) === m
-                    ? "bg-emerald-700 text-white"
-                    : "hover:bg-slate-200 text-slate-700"
+                className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-[10px] text-[12px] font-medium transition cursor-pointer ${(chamber?.activeDelayMinutes || 0) === m
+                    ? "apple-segment-active font-semibold"
+                    : "text-[#515154]"
                   }`}
               >
                 {m === 0 ? "On Time" : `+${m}m`}
@@ -250,110 +225,109 @@ export default function FrontDeskWorkspace() {
           </div>
           <button
             onClick={exportDailyLedgerCSV}
-            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl"
+            className="hidden lg:inline-flex items-center gap-1.5 bg-[#1d1d1f] hover:bg-black text-white text-[12.5px] font-medium px-4 py-2 rounded-full transition cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> Export CSV Ledger
+            <Download className="w-3.5 h-3.5" /> Export CSV
           </button>
         </div>
       </div>
 
-      {/* Real-Time Payment Audit Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="bg-emerald-950 text-white p-4 rounded-2xl">
-          <div className="text-xs text-emerald-300 flex items-center gap-1 font-semibold">
-            <Wallet className="w-3.5 h-3.5" /> Today's Total
+      {/* Responsive Glass Ledger Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3.5">
+        <div className="col-span-2 sm:col-span-1 liquid-glass rounded-[20px] p-4 border-[#0071e3]/25 bg-[#0071e3]/[0.07]">
+          <div className="text-[12px] text-[#0071e3] font-medium">Total Collection</div>
+          <div className="text-2xl font-semibold text-[#1d1d1f] mt-0.5 tabular">
+            ৳{totalRevenue.toLocaleString()}
           </div>
-          <div className="text-2xl font-extrabold mt-0.5">BDT {totalRevenue.toLocaleString()}</div>
         </div>
         {(["Cash", "bKash", "Nagad", "Card"] as PaymentMethod[]).map((m) => (
-          <div key={m} className="bg-white p-4 rounded-2xl border border-slate-200">
-            <div className="text-xs text-slate-500 font-bold">{m} Desk</div>
-            <div className="text-xl font-extrabold text-slate-900 mt-0.5">
-              BDT {sumBy(m).toLocaleString()}
+          <div key={m} className="liquid-glass rounded-[20px] p-3.5 sm:p-4">
+            <div className="text-[11.5px] text-[#6e6e73] font-medium">{m}</div>
+            <div className="text-lg sm:text-xl font-semibold text-[#1d1d1f] mt-0.5 tabular">
+              ৳{sumBy(m).toLocaleString()}
             </div>
           </div>
         ))}
       </div>
 
-      <div className="grid lg:grid-cols-12 gap-6">
-        {/* Left: 1-Click Walk-In Check-In */}
+      <div className="grid lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+        {/* Walk-In Form */}
         <form
           onSubmit={handleWalkInCheckIn}
-          className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 space-y-4 h-fit"
+          className="lg:col-span-4 liquid-glass rounded-[24px] sm:rounded-[28px] p-5 sm:p-6 space-y-4"
         >
-          <h2 className="font-extrabold text-base flex items-center gap-2">
-            <PlusCircle className="w-5 h-5 text-emerald-600" /> 1-Click Walk-In Check-In
-          </h2>
+          <h2 className="font-semibold text-[17px] text-[#1d1d1f]">Walk-In Check-In</h2>
 
           <div>
-            <label className="text-xs font-bold text-slate-600">
-              Mobile Number (Auto-fills returning patient)
-            </label>
+            <label className="text-[12px] font-medium text-[#515154]">Mobile (Auto-fills returning)</label>
             <input
               required
+              type="tel"
+              inputMode="numeric"
               value={patientPhone}
               onChange={(e) => autoLookupPatient(e.target.value)}
               placeholder="017XXXXXXXX"
-              className="w-full mt-1 px-3 py-2 border rounded-xl text-sm font-semibold"
+              className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[12px] tabular"
             />
           </div>
 
-          <div className="grid grid-cols-12 gap-2">
-            <div className="col-span-7">
-              <label className="text-xs font-bold text-slate-600">Patient Name</label>
+          <div className="space-y-3">
+            <div>
+              <label className="text-[12px] font-medium text-[#515154]">Patient Name</label>
               <input
                 required
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
-                placeholder="Full Name"
-                className="w-full mt-1 px-3 py-2 border rounded-xl text-sm"
+                placeholder="Full name"
+                className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[12px]"
               />
             </div>
-            <div className="col-span-2">
-              <label className="text-xs font-bold text-slate-600">Age</label>
-              <input
-                type="number"
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                className="w-full mt-1 px-2 py-2 border rounded-xl text-sm text-center"
-              />
-            </div>
-            <div className="col-span-3">
-              <label className="text-xs font-bold text-slate-600">Sex</label>
-              <div className="grid grid-cols-2 gap-1 mt-1">
-                {(["M", "F"] as const).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGender(g)}
-                    className={`py-2 rounded-lg text-xs font-bold border ${gender === g ? "bg-slate-900 text-white" : "bg-slate-50"
-                      }`}
-                  >
-                    {g}
-                  </button>
-                ))}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[12px] font-medium text-[#515154]">Age</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  className="liquid-inset w-full mt-1 px-3 py-2 rounded-[12px] tabular"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-[#515154]">Sex</label>
+                <div className="apple-segment-track grid grid-cols-2 mt-1 h-[40px] items-center">
+                  {(["M", "F"] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setGender(g)}
+                      className={`h-full rounded-[9px] text-[12px] font-semibold ${gender === g ? "apple-segment-active" : "text-[#515154]"
+                        }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* 1-Click Visit Type Chips */}
           <div>
-            <label className="text-xs font-bold text-slate-600">Visit Category</label>
-            <div className="grid grid-cols-3 gap-1.5 mt-1">
+            <label className="text-[12px] font-medium text-[#515154]">Visit Type</label>
+            <div className="apple-segment-track grid grid-cols-3 gap-1 mt-1">
               {(
                 [
-                  ["new", `New (${chamber?.fees.new ?? 1000})`],
-                  ["follow_up", `Follow (${chamber?.fees.follow_up ?? 600})`],
-                  ["report", `Report (${chamber?.fees.report ?? 0})`],
+                  ["new", "New"],
+                  ["follow_up", "Follow"],
+                  ["report", "Report"],
                 ] as const
               ).map(([v, label]) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => setVisitType(v)}
-                  className={`py-2 rounded-xl text-xs font-bold border ${visitType === v
-                      ? "bg-emerald-700 text-white border-emerald-700"
-                      : "bg-slate-50 text-slate-700 border-slate-200"
+                  className={`py-2 rounded-[9px] text-[12px] font-medium cursor-pointer ${visitType === v ? "apple-segment-active font-semibold" : "text-[#515154]"
                     }`}
                 >
                   {label}
@@ -362,18 +336,15 @@ export default function FrontDeskWorkspace() {
             </div>
           </div>
 
-          {/* 1-Click Payment Chips */}
           <div>
-            <label className="text-xs font-bold text-slate-600">Fee Received Via</label>
-            <div className="grid grid-cols-4 gap-1.5 mt-1">
+            <label className="text-[12px] font-medium text-[#515154]">Payment</label>
+            <div className="apple-segment-track grid grid-cols-4 gap-1 mt-1">
               {(["Cash", "bKash", "Nagad", "Card"] as PaymentMethod[]).map((pm) => (
                 <button
                   key={pm}
                   type="button"
                   onClick={() => setPaymentMethod(pm)}
-                  className={`py-2 rounded-xl text-xs font-bold border ${paymentMethod === pm
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-slate-50 text-slate-700 border-slate-200"
+                  className={`py-2 rounded-[9px] text-[11.5px] font-medium cursor-pointer ${paymentMethod === pm ? "apple-segment-active font-semibold" : "text-[#515154]"
                     }`}
                 >
                   {pm}
@@ -382,185 +353,166 @@ export default function FrontDeskWorkspace() {
             </div>
           </div>
 
-          {/* Quick Vitals Grid */}
-          <div className="grid grid-cols-4 gap-2">
-            <div>
-              <label className="text-[11px] font-bold text-slate-500">BP</label>
-              <input
-                value={bp}
-                onChange={(e) => setBp(e.target.value)}
-                className="w-full mt-0.5 px-2 py-1.5 border rounded-lg text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-slate-500">Pulse</label>
-              <input
-                value={pulse}
-                onChange={(e) => setPulse(e.target.value)}
-                className="w-full mt-0.5 px-2 py-1.5 border rounded-lg text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-slate-500">Temp °F</label>
-              <input
-                value={temp}
-                onChange={(e) => setTemp(e.target.value)}
-                className="w-full mt-0.5 px-2 py-1.5 border rounded-lg text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-slate-500">Wt (kg)</label>
-              <input
-                value={weight}
-                onChange={(e) => setWeight(e.target.value)}
-                className="w-full mt-0.5 px-2 py-1.5 border rounded-lg text-xs"
-              />
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              ["BP", bp, setBp],
+              ["Pulse", pulse, setPulse],
+              ["Temp °F", temp, setTemp],
+              ["Wt kg", weight, setWeight],
+            ].map(([lbl, val, setter]) => (
+              <div key={lbl as string}>
+                <label className="text-[11px] font-medium text-[#6e6e73]">{lbl as string}</label>
+                <input
+                  value={val as string}
+                  onChange={(e) => (setter as (v: string) => void)(e.target.value)}
+                  className="liquid-inset w-full mt-0.5 px-2.5 py-1.5 rounded-[10px] tabular"
+                />
+              </div>
+            ))}
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-600">Chief Complaint</label>
+            <label className="text-[12px] font-medium text-[#515154]">Chief Complaint</label>
             <input
               value={chiefComplaint}
               onChange={(e) => setChiefComplaint(e.target.value)}
-              placeholder="Tap or type primary reason"
-              className="w-full mt-1 px-3 py-2 border rounded-xl text-xs"
+              placeholder="Primary reason for visit"
+              className="liquid-inset w-full mt-1 px-3.5 py-2.5 rounded-[12px]"
             />
           </div>
 
           <button
             type="submit"
             disabled={busy || !today}
-            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 rounded-xl text-sm transition"
+            className="apple-btn-primary w-full font-semibold py-3.5 rounded-full text-[14px] cursor-pointer"
           >
-            {busy ? "Assigning Serial..." : "1-Click Issue Serial & Check In"}
+            {busy ? "Checking In..." : "Issue Serial & Check In"}
           </button>
         </form>
 
-        {/* Right: Live Synchronized Queue */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="font-extrabold text-base">
-              Today's Active Serials ({appointments.length})
+        {/* Queue Sheet */}
+        <div className="lg:col-span-8 liquid-glass rounded-[24px] sm:rounded-[28px] overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="font-semibold text-[17px] text-[#1d1d1f]">
+              Active Queue <span className="text-[#6e6e73] font-normal tabular">({appointments.length})</span>
             </h2>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-[#6e6e73] absolute left-3.5 top-3 sm:top-2.5" />
               <input
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Search serial, name, phone..."
-                className="pl-9 pr-3 py-1.5 border rounded-xl text-xs w-full sm:w-64"
+                className="liquid-inset pl-9 pr-3.5 py-2 sm:py-1.5 rounded-full w-full sm:w-64"
               />
             </div>
           </div>
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-black/[0.05]">
             {filteredQueue.length === 0 ? (
-              <div className="p-12 text-center text-sm text-slate-500">
-                No serials registered for today yet. Online bookings and walk-ins appear here instantaneously.
+              <div className="p-12 text-center text-[13.5px] text-[#6e6e73]">
+                No serials registered for today yet.
               </div>
             ) : (
               filteredQueue.map((a) => (
-                <div key={a.id} className="p-4 space-y-3 hover:bg-slate-50/70">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={a.id} className="p-4 sm:px-5 space-y-3 hover:bg-white/40 transition">
+                  <div className="flex flex-col gap-3">
                     <div className="flex items-start gap-3">
                       <div
-                        className={`font-extrabold text-sm px-3 py-2 rounded-xl shrink-0 ${a.status === "in_room"
-                            ? "bg-emerald-600 text-white"
-                            : "bg-slate-900 text-white"
+                        className={`font-semibold text-[13px] px-3 py-2 rounded-2xl tabular shrink-0 ${a.status === "in_room"
+                            ? "bg-[#0071e3] text-white shadow-sm"
+                            : "bg-black/[0.06] text-[#1d1d1f]"
                           }`}
                       >
                         #{String(a.serialNo).padStart(2, "0")}
                       </div>
-                      <div>
-                        <div className="font-bold text-slate-900 flex flex-wrap items-center gap-2">
-                          <span>
-                            {a.patientName}, {a.age}{a.gender}
-                          </span>
-                          <span className="text-[11px] uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-[14.5px] text-[#1d1d1f] flex flex-wrap items-center gap-1.5">
+                          <span className="truncate">{a.patientName}, {a.age}{a.gender}</span>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-black/[0.05] text-[#515154] capitalize">
                             {a.visitType.replace("_", "-")}
                           </span>
-                          <span className="text-[11px] text-emerald-700 font-bold">
-                            BDT {a.feeAmount} ({a.paymentMethod})
+                          <span className="text-[12px] text-[#0071e3] font-medium tabular">
+                            ৳{a.feeAmount} · {a.paymentMethod}
                           </span>
                         </div>
-                        <div className="text-xs text-slate-600 mt-0.5">
-                          Phone: <strong>{a.patientPhone}</strong> (PIN: {a.accessPin}) • BP: {a.vitals.bp} | Pulse: {a.vitals.pulse} | {a.vitals.chiefComplaint}
+                        <div className="text-[12px] text-[#6e6e73] mt-0.5 tabular leading-relaxed">
+                          {a.patientPhone} (PIN {a.accessPin}) · BP {a.vitals.bp} · {a.vitals.chiefComplaint}
                         </div>
                       </div>
                     </div>
 
-                    {/* 1-Click Status & WhatsApp Alert Actions */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <a
-                        href={`https://wa.me/${toWhatsAppBD(
-                          a.patientPhone
-                        )}?text=${encodeURIComponent(
-                          `Assalamu Alaikum ${a.patientName}, your Serial #${String(
-                            a.serialNo
-                          ).padStart(2, "0")} at ${chamber?.chamberName} (${chamber?.doctorName
-                          }) is coming up soon. Please be ready at the chamber.`
-                        )}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="1-Click WhatsApp Queue Alert"
-                        className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1.5 rounded-lg text-xs font-bold"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" /> Alert
-                      </a>
-                      <button
-                        onClick={() => setEditingVitalsId(editingVitalsId === a.id ? null : a.id || null)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700"
-                      >
-                        Vitals
-                      </button>
-                      {(["waiting", "in_room", "completed"] as AppointmentStatus[]).map((st) => (
-                        <button
-                          key={st}
-                          onClick={() => a.id && setStatus(a.id, st)}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold capitalize transition ${a.status === st
-                              ? "bg-emerald-600 text-white"
-                              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                            }`}
+                    {/* Touch-Friendly Mobile Action Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <a
+                          href={`https://wa.me/${toWhatsAppBD(
+                            a.patientPhone
+                          )}?text=${encodeURIComponent(
+                            `Hello ${a.patientName}, your Serial #${String(a.serialNo).padStart(
+                              2,
+                              "0"
+                            )} at ${chamber?.chamberName} is coming up shortly.`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[#34c759]/12 text-[#1e7e34]"
                         >
-                          {st === "waiting" ? "Arrived" : st === "in_room" ? "In Room" : "Done"}
+                          <MessageCircle className="w-3.5 h-3.5" /> Alert
+                        </a>
+                        <button
+                          onClick={() => setEditingVitalsId(editingVitalsId === a.id ? null : a.id || null)}
+                          className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-black/[0.05] text-[#1d1d1f]"
+                        >
+                          Vitals
                         </button>
-                      ))}
+                      </div>
+
+                      <div className="apple-segment-track flex items-center gap-0.5">
+                        {(["waiting", "in_room", "completed"] as AppointmentStatus[]).map((st) => (
+                          <button
+                            key={st}
+                            onClick={() => a.id && setStatus(a.id, st)}
+                            className={`px-2.5 py-1 rounded-[9px] text-[11.5px] font-medium transition cursor-pointer ${a.status === st ? "apple-segment-active font-semibold" : "text-[#515154]"
+                              }`}
+                          >
+                            {st === "waiting" ? "Waiting" : st === "in_room" ? "In Room" : "Done"}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
-                  {/* Inline 1-Click Vitals Drawer for Online Bookings arriving at Desk */}
                   {editingVitalsId === a.id && (
-                    <div className="bg-slate-100 p-3 rounded-xl grid sm:grid-cols-5 gap-2 items-end">
+                    <div className="rounded-2xl bg-white/75 border border-white p-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
                       <div>
-                        <label className="text-[11px] font-bold">BP</label>
+                        <label className="text-[11px] font-medium text-[#6e6e73]">BP</label>
                         <input
                           defaultValue={a.vitals.bp}
                           onChange={(e) => (a.vitals.bp = e.target.value)}
-                          className="w-full px-2 py-1.5 rounded border bg-white text-xs"
+                          className="liquid-inset w-full px-2.5 py-2 rounded-[10px]"
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] font-bold">Pulse</label>
+                        <label className="text-[11px] font-medium text-[#6e6e73]">Pulse</label>
                         <input
                           defaultValue={a.vitals.pulse}
                           onChange={(e) => (a.vitals.pulse = e.target.value)}
-                          className="w-full px-2 py-1.5 rounded border bg-white text-xs"
+                          className="liquid-inset w-full px-2.5 py-2 rounded-[10px]"
                         />
                       </div>
-                      <div className="sm:col-span-2">
-                        <label className="text-[11px] font-bold">Chief Complaint</label>
+                      <div className="col-span-2">
+                        <label className="text-[11px] font-medium text-[#6e6e73]">Chief Complaint</label>
                         <input
                           defaultValue={a.vitals.chiefComplaint}
                           onChange={(e) => (a.vitals.chiefComplaint = e.target.value)}
-                          className="w-full px-2 py-1.5 rounded border bg-white text-xs"
+                          className="liquid-inset w-full px-2.5 py-2 rounded-[10px]"
                         />
                       </div>
                       <button
                         onClick={() => saveQuickVitals(a)}
-                        className="bg-emerald-700 text-white text-xs font-bold py-1.5 px-3 rounded-lg"
+                        className="col-span-2 sm:col-span-1 apple-btn-primary text-[13px] font-semibold py-2 px-3 rounded-full"
                       >
-                        Save & Mark Arrived
+                        Save
                       </button>
                     </div>
                   )}
