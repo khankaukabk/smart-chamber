@@ -23,7 +23,7 @@ import {
 import { Clock, PlusCircle, Sparkles, Wallet } from "lucide-react";
 
 export default function FrontDeskPage() {
-  const today = getTodayBD();
+  const [today, setToday] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [delayMinutes, setDelayMinutes] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -39,10 +39,13 @@ export default function FrontDeskPage() {
   const [chiefComplaint, setChiefComplaint] = useState("");
 
   useEffect(() => {
+    const currentDay = getTodayBD();
+    setToday(currentDay);
+
     const q = query(
       collection(db, "appointments"),
       where("chamberId", "==", DEFAULT_CHAMBER.id),
-      where("date", "==", today)
+      where("date", "==", currentDay)
     );
     const unsub = onSnapshot(q, (snap) => {
       const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Appointment) }));
@@ -60,10 +63,11 @@ export default function FrontDeskPage() {
       unsub();
       unsubChamber();
     };
-  }, [today]);
+  }, []);
 
   async function createSerial(data: Omit<Appointment, "serialNo" | "createdAt">) {
-    const counterRef = doc(db, "chambers", DEFAULT_CHAMBER.id, "dailyCounters", today);
+    const activeDay = today || getTodayBD();
+    const counterRef = doc(db, "chambers", DEFAULT_CHAMBER.id, "dailyCounters", activeDay);
     const newApptRef = doc(collection(db, "appointments"));
 
     await runTransaction(db, async (tx) => {
@@ -72,6 +76,7 @@ export default function FrontDeskPage() {
       tx.set(counterRef, { lastSerial: nextSerial }, { merge: true });
       tx.set(newApptRef, {
         ...data,
+        date: activeDay,
         serialNo: nextSerial,
         createdAt: Date.now(),
       });
@@ -81,11 +86,12 @@ export default function FrontDeskPage() {
   async function handleWalkIn(e: React.FormEvent) {
     e.preventDefault();
     if (!patientName.trim()) return;
+    const activeDay = today || getTodayBD();
     setLoading(true);
     try {
       await createSerial({
         chamberId: DEFAULT_CHAMBER.id,
-        date: today,
+        date: activeDay,
         patientName,
         patientPhone,
         age: Number(age),
@@ -106,13 +112,14 @@ export default function FrontDeskPage() {
   }
 
   async function seedProposalPatients() {
+    const activeDay = today || getTodayBD();
     setLoading(true);
     try {
       await setDoc(doc(db, "chambers", DEFAULT_CHAMBER.id), DEFAULT_CHAMBER, { merge: true });
       const samples: Omit<Appointment, "serialNo" | "createdAt">[] = [
         {
           chamberId: DEFAULT_CHAMBER.id,
-          date: today,
+          date: activeDay,
           patientName: "Mahmudul Hasan",
           patientPhone: "01711223344",
           age: 52,
@@ -127,7 +134,7 @@ export default function FrontDeskPage() {
         },
         {
           chamberId: DEFAULT_CHAMBER.id,
-          date: today,
+          date: activeDay,
           patientName: "Farzana Akter",
           patientPhone: "01819556677",
           age: 34,
@@ -142,7 +149,7 @@ export default function FrontDeskPage() {
         },
         {
           chamberId: DEFAULT_CHAMBER.id,
-          date: today,
+          date: activeDay,
           patientName: "Abdul Karim",
           patientPhone: "01912889900",
           age: 61,
@@ -184,8 +191,8 @@ export default function FrontDeskPage() {
     <main className="max-w-7xl mx-auto px-4 py-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200">
         <div>
-          <span className="text-xs font-bold uppercase text-emerald-700">AI Paperless Front Desk (1–2 Staff)</span>
-          <h1 className="text-2xl font-bold">Daily Serial & Vitals Desk — {today}</h1>
+          <span className="text-xs font-bold uppercase text-emerald-700">AI Paperless Front Desk (1-2 Staff)</span>
+          <h1 className="text-2xl font-bold">Daily Serial & Vitals Desk {today ? `- ${today}` : ""}</h1>
           <p className="text-xs text-slate-500">
             Role Separation Active: Clinical notes & prescriptions are hidden from Front Desk staff.
           </p>
@@ -194,7 +201,7 @@ export default function FrontDeskPage() {
           {appointments.length === 0 && (
             <button
               onClick={seedProposalPatients}
-              disabled={loading}
+              disabled={loading || !today}
               className="inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3.5 py-2 rounded-lg"
             >
               <Sparkles className="w-4 h-4" /> Load 3 Demo Patients
@@ -207,9 +214,8 @@ export default function FrontDeskPage() {
               <button
                 key={m}
                 onClick={() => broadcastDelay(m)}
-                className={`px-2 py-1 rounded font-semibold ${
-                  delayMinutes === m ? "bg-emerald-700 text-white" : "hover:bg-slate-200"
-                }`}
+                className={`px-2 py-1 rounded font-semibold ${delayMinutes === m ? "bg-emerald-700 text-white" : "hover:bg-slate-200"
+                  }`}
               >
                 {m === 0 ? "On Time" : `+${m}m`}
               </button>
@@ -223,12 +229,12 @@ export default function FrontDeskPage() {
           <div className="text-xs text-emerald-300 flex items-center gap-1">
             <Wallet className="w-3.5 h-3.5" /> Total Collection
           </div>
-          <div className="text-2xl font-extrabold">৳{totalRevenue.toLocaleString()}</div>
+          <div className="text-2xl font-extrabold">BDT {totalRevenue.toLocaleString()}</div>
         </div>
         {(["bKash", "Nagad", "Card", "Cash"] as PaymentMethod[]).map((m) => (
           <div key={m} className="bg-white p-4 rounded-xl border border-slate-200">
             <div className="text-xs text-slate-500 font-semibold">{m} Audit</div>
-            <div className="text-xl font-bold text-slate-900">৳{byMethod(m).toLocaleString()}</div>
+            <div className="text-xl font-bold text-slate-900">BDT {byMethod(m).toLocaleString()}</div>
           </div>
         ))}
       </div>
@@ -287,9 +293,9 @@ export default function FrontDeskPage() {
                 onChange={(e) => setVisitType(e.target.value as VisitType)}
                 className="w-full mt-1 px-2 py-2 border rounded-lg text-sm bg-white"
               >
-                <option value="new">New (৳1,000)</option>
-                <option value="follow_up">Follow-Up (৳600)</option>
-                <option value="report">Report Check (৳0)</option>
+                <option value="new">New (BDT 1,000)</option>
+                <option value="follow_up">Follow-Up (BDT 600)</option>
+                <option value="report">Report Check (BDT 0)</option>
               </select>
             </div>
             <div>
@@ -338,7 +344,7 @@ export default function FrontDeskPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !today}
             className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 rounded-lg text-sm transition"
           >
             {loading ? "Assigning Atomic Serial..." : "Assign Serial & Check In"}
@@ -348,7 +354,7 @@ export default function FrontDeskPage() {
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="p-4 border-b border-slate-200 flex justify-between items-center">
             <h2 className="font-bold">Today's Live Queue ({appointments.length} Serials)</h2>
-            <span className="text-xs text-emerald-700 font-semibold">● Real-Time Sync Active</span>
+            <span className="text-xs text-emerald-700 font-semibold">Live Real-Time Sync Active</span>
           </div>
           <div className="divide-y divide-slate-100">
             {appointments.length === 0 ? (
@@ -371,7 +377,7 @@ export default function FrontDeskPage() {
                         BP: {a.vitals.bp} | Pulse: {a.vitals.pulse} | {a.vitals.chiefComplaint}
                       </div>
                       <div className="text-xs text-emerald-700 font-medium mt-0.5">
-                        ৳{a.feeAmount} via {a.paymentMethod} • Phone: {a.patientPhone}
+                        BDT {a.feeAmount} via {a.paymentMethod} | Phone: {a.patientPhone}
                       </div>
                     </div>
                   </div>
@@ -380,11 +386,10 @@ export default function FrontDeskPage() {
                       <button
                         key={st}
                         onClick={() => a.id && updateStatus(a.id, st)}
-                        className={`px-2.5 py-1 rounded text-xs font-semibold capitalize ${
-                          a.status === st
+                        className={`px-2.5 py-1 rounded text-xs font-semibold capitalize ${a.status === st
                             ? "bg-emerald-600 text-white"
                             : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        }`}
+                          }`}
                       >
                         {st.replace("_", " ")}
                       </button>

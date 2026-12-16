@@ -22,14 +22,14 @@ import {
 import { FileCheck2, History, PhoneCall, Printer, Plus, Trash2, X } from "lucide-react";
 
 const FAVORITE_MEDICINES: MedicineItem[] = [
-  { name: "Tab. Bizoran 5/20", dosage: "0 + 0 + 1", instructionBn: "রাতে খাবার পরে (After Dinner)", duration: "30 Days" },
-  { name: "Tab. Rosuva 10mg", dosage: "0 + 0 + 1", instructionBn: "রাতে খাবার পরে (After Dinner)", duration: "30 Days" },
-  { name: "Cap. Sergel 20mg", dosage: "1 + 0 + 1", instructionBn: "খাবার ৩০ মিনিট আগে (30m Before Meal)", duration: "14 Days" },
-  { name: "Tab. Napa Extend 665mg", dosage: "1 + 1 + 1", instructionBn: "ভরা পেটে জ্বর বা ব্যথা হলে (After Meal SOS)", duration: "5 Days" },
+  { name: "Tab. Bizoran 5/20", dosage: "0 + 0 + 1", instructionBn: "After Dinner", duration: "30 Days" },
+  { name: "Tab. Rosuva 10mg", dosage: "0 + 0 + 1", instructionBn: "After Dinner", duration: "30 Days" },
+  { name: "Cap. Sergel 20mg", dosage: "1 + 0 + 1", instructionBn: "30 Minutes Before Meal", duration: "14 Days" },
+  { name: "Tab. Napa Extend 665mg", dosage: "1 + 1 + 1", instructionBn: "After Meal (For Fever or Pain)", duration: "5 Days" },
 ];
 
 export default function DoctorMonitorPage() {
-  const today = getTodayBD();
+  const [today, setToday] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedAppt, setSelectedAppt] = useState<Appointment | null>(null);
   const [pastPrescriptions, setPastPrescriptions] = useState<Prescription[]>([]);
@@ -37,22 +37,25 @@ export default function DoctorMonitorPage() {
   const [diagnosis, setDiagnosis] = useState("");
   const [medicines, setMedicines] = useState<MedicineItem[]>([FAVORITE_MEDICINES[0]]);
   const [testsRecommended, setTestsRecommended] = useState("CBC, Serum Creatinine, Fasting Lipid Profile, ECG");
-  const [adviceBn, setAdviceBn] = useState("লবণ ও চর্বিযুক্ত খাবার পরিহার করবেন। প্রতিদিন ৩০ মিনিট হাঁটবেন। নিয়মিত ওষুধ সেবন করবেন।");
+  const [adviceBn, setAdviceBn] = useState("Avoid excess salt and oily food. Walk 30 minutes daily. Take prescribed medications regularly.");
   const [followUpDays, setFollowUpDays] = useState(14);
   const [savingRx, setSavingRx] = useState(false);
 
   useEffect(() => {
+    const currentDay = getTodayBD();
+    setToday(currentDay);
+
     const q = query(
       collection(db, "appointments"),
       where("chamberId", "==", DEFAULT_CHAMBER.id),
-      where("date", "==", today)
+      where("date", "==", currentDay)
     );
     return onSnapshot(q, (snap) => {
       const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Appointment) }));
       rows.sort((a, b) => a.serialNo - b.serialNo);
       setAppointments(rows);
     });
-  }, [today]);
+  }, []);
 
   async function openPatientDrawer(appt: Appointment) {
     setSelectedAppt(appt);
@@ -87,12 +90,13 @@ export default function DoctorMonitorPage() {
 
   async function issueDigitalRx() {
     if (!selectedAppt?.id) return;
+    const activeDay = today || getTodayBD();
     setSavingRx(true);
     try {
       const rx: Prescription = {
         appointmentId: selectedAppt.id,
         chamberId: DEFAULT_CHAMBER.id,
-        date: today,
+        date: activeDay,
         serialNo: selectedAppt.serialNo,
         patientName: selectedAppt.patientName,
         patientPhone: selectedAppt.patientPhone,
@@ -124,7 +128,7 @@ export default function DoctorMonitorPage() {
       <div className="print:hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 text-white p-6 rounded-2xl">
         <div>
           <span className="text-emerald-400 text-xs font-bold uppercase tracking-wider">
-            Clutter-Free Doctor's Chamber Monitor • Today's Patients Only ({today})
+            Clutter-Free Doctor's Chamber Monitor - Today's Patients Only {today ? `(${today})` : ""}
           </span>
           <h1 className="text-2xl font-extrabold mt-0.5">{DEFAULT_CHAMBER.doctorName}</h1>
           <p className="text-xs text-slate-400">
@@ -134,7 +138,7 @@ export default function DoctorMonitorPage() {
         <div className="flex items-center gap-4">
           <div className="bg-white/10 px-4 py-2 rounded-xl text-right">
             <div className="text-[11px] text-slate-300">Today's Revenue ({appointments.length} Pts)</div>
-            <div className="text-lg font-extrabold text-emerald-400">৳{totalRevenue.toLocaleString()}</div>
+            <div className="text-lg font-extrabold text-emerald-400">BDT {totalRevenue.toLocaleString()}</div>
           </div>
           <button
             onClick={callNextWaiting}
@@ -159,7 +163,7 @@ export default function DoctorMonitorPage() {
             {appointments.length === 0 ? (
               <tr>
                 <td colSpan={4} className="p-10 text-center text-slate-500">
-                  No active serials for today ({today}). Visit <strong>2. AI Front Desk</strong> to load demo patients.
+                  No active serials for today {today ? `(${today})` : ""}. Visit <strong>2. AI Front Desk</strong> to load demo patients.
                 </td>
               </tr>
             ) : (
@@ -168,15 +172,14 @@ export default function DoctorMonitorPage() {
                   <td className="py-4 px-4 font-bold">
                     <span className="text-base mr-2">#{String(a.serialNo).padStart(2, "0")}</span>
                     <span
-                      className={`text-xs px-2 py-0.5 rounded-full font-semibold capitalize ${
-                        a.status === "in_room"
+                      className={`text-xs px-2 py-0.5 rounded-full font-semibold capitalize ${a.status === "in_room"
                           ? "bg-emerald-600 text-white"
                           : a.status === "waiting"
-                          ? "bg-amber-100 text-amber-800"
-                          : a.status === "completed"
-                          ? "bg-slate-200 text-slate-700"
-                          : "bg-blue-100 text-blue-800"
-                      }`}
+                            ? "bg-amber-100 text-amber-800"
+                            : a.status === "completed"
+                              ? "bg-slate-200 text-slate-700"
+                              : "bg-blue-100 text-blue-800"
+                        }`}
                     >
                       {a.status.replace("_", " ")}
                     </span>
@@ -186,13 +189,13 @@ export default function DoctorMonitorPage() {
                       {a.patientName}, {a.age}{a.gender}
                     </div>
                     <div className="text-xs text-slate-500 capitalize">
-                      {a.visitType.replace("_", "-")} • {a.patientPhone}
+                      {a.visitType.replace("_", "-")} | {a.patientPhone}
                     </div>
                   </td>
                   <td className="py-4 px-4">
                     <div className="text-slate-800 font-medium">{a.vitals.chiefComplaint}</div>
                     <div className="text-xs text-slate-500">
-                      BP: {a.vitals.bp} • Pulse: {a.vitals.pulse} • {a.pastVisitsCount} Past Visits on Cloud
+                      BP: {a.vitals.bp} | Pulse: {a.vitals.pulse} | {a.pastVisitsCount} Past Visits on Cloud
                     </div>
                   </td>
                   <td className="py-4 px-4 text-right">
@@ -219,9 +222,9 @@ export default function DoctorMonitorPage() {
                 <h2 className="text-xl font-extrabold text-emerald-950">{DEFAULT_CHAMBER.doctorName}</h2>
                 <p className="text-xs font-semibold text-slate-700">{DEFAULT_CHAMBER.qualifications}</p>
                 <p className="text-xs text-slate-600">
-                  {DEFAULT_CHAMBER.specialty} • BMDC Reg: {DEFAULT_CHAMBER.bmdcRegNo}
+                  {DEFAULT_CHAMBER.specialty} | BMDC Reg: {DEFAULT_CHAMBER.bmdcRegNo}
                 </p>
-                <p className="text-xs text-slate-500">{DEFAULT_CHAMBER.name} — {DEFAULT_CHAMBER.address}</p>
+                <p className="text-xs text-slate-500">{DEFAULT_CHAMBER.name} - {DEFAULT_CHAMBER.address}</p>
               </div>
               <div className="flex items-center gap-2 print:hidden">
                 <button
@@ -253,7 +256,7 @@ export default function DoctorMonitorPage() {
                 </div>
                 {pastPrescriptions.slice(0, 2).map((h) => (
                   <div key={h.id} className="text-xs text-amber-950 bg-white/80 p-2.5 rounded border border-amber-100">
-                    <strong>{h.date}:</strong> {h.diagnosis} —{" "}
+                    <strong>{h.date}:</strong> {h.diagnosis} -{" "}
                     {h.medicines.map((m) => m.name).join(", ")}
                   </div>
                 ))}
@@ -284,7 +287,7 @@ export default function DoctorMonitorPage() {
 
               <div className="md:col-span-2 space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-2xl font-serif font-bold text-emerald-900">℞</span>
+                  <span className="text-2xl font-serif font-bold text-emerald-900">Rx</span>
                   <div className="print:hidden flex flex-wrap gap-1.5">
                     {FAVORITE_MEDICINES.map((fav) => (
                       <button
@@ -332,7 +335,7 @@ export default function DoctorMonitorPage() {
                       <input
                         value={m.instructionBn}
                         onChange={(e) => updateMed(idx, "instructionBn", e.target.value)}
-                        placeholder="বাংলা ও ইংরেজি নির্দেশনা (e.g. খাবার পরে / After Meal)"
+                        placeholder="Meal Instruction (e.g. After Meal / 30m Before Meal)"
                         className="w-full px-2.5 py-1 border rounded text-xs text-slate-700 bg-white"
                       />
                     </div>
@@ -340,7 +343,7 @@ export default function DoctorMonitorPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      addFavoriteMed({ name: "", dosage: "1 + 0 + 1", instructionBn: "খাবার পরে (After Meal)", duration: "7 Days" })
+                      addFavoriteMed({ name: "", dosage: "1 + 0 + 1", instructionBn: "After Meal", duration: "7 Days" })
                     }
                     className="print:hidden inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
                   >
@@ -350,7 +353,7 @@ export default function DoctorMonitorPage() {
 
                 <div>
                   <label className="text-xs font-bold uppercase text-slate-600">
-                    উপদেশ / Patient Advice (Bangla & English)
+                    Patient Advice & Lifestyle Instructions
                   </label>
                   <textarea
                     rows={2}
@@ -362,14 +365,14 @@ export default function DoctorMonitorPage() {
 
                 <div className="flex items-center justify-between pt-2">
                   <div className="text-xs font-semibold">
-                    পরবর্তী সাক্ষাৎ (Follow-Up):{" "}
+                    Follow-Up After:{" "}
                     <input
                       type="number"
                       value={followUpDays}
                       onChange={(e) => setFollowUpDays(Number(e.target.value))}
                       className="w-16 px-2 py-1 border rounded text-center mx-1"
                     />{" "}
-                    দিন পর (Days)
+                    Days
                   </div>
                   <button
                     type="button"

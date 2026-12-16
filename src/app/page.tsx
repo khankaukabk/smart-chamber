@@ -8,14 +8,14 @@ export default function HomePage() {
       <section className="bg-gradient-to-br from-emerald-950 to-slate-900 text-white rounded-2xl p-8 md:p-12 shadow-xl">
         <div className="max-w-3xl space-y-4">
           <p className="text-emerald-400 text-xs font-bold uppercase tracking-widest">
-            GrowShare Capital LLC • Healthcare AI & Chamber Automation
+            GrowShare Capital LLC - Healthcare AI & Chamber Automation
           </p>
           <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight leading-tight">
             Smart Paperless Chamber & Clinical Portal System
           </h1>
           <p className="text-slate-300 text-base md:text-lg">
             Engineered for busy specialist physicians, private chambers, and clinics in Bangladesh.
-            Synchronize the Patient Mobile Portal, 1–2 Staff Front Desk, and Clutter-Free Today-Only Doctor Monitor in real time.
+            Synchronize the Patient Mobile Portal, 1-2 Staff Front Desk, and Clutter-Free Today-Only Doctor Monitor in real time.
           </p>
           <div className="pt-4 flex flex-wrap gap-3">
             <Link
@@ -49,8 +49,8 @@ export default function HomePage() {
           },
           {
             icon: FileText,
-            title: "100% Typed Bangla/English Rx",
-            desc: "60-second digital prescriptions with clear বাংলা meal rules and QR verification.",
+            title: "100% Typed Digital Rx",
+            desc: "60-second digital prescriptions with clear meal rules and QR verification.",
           },
           {
             icon: Smartphone,
@@ -59,7 +59,7 @@ export default function HomePage() {
           },
           {
             icon: Users,
-            title: "Lean 1–2 Staff AI Front Desk",
+            title: "Lean 1-2 Staff AI Front Desk",
             desc: "Atomic serial transactions prevent double-booking with automated bKash, Nagad, Card & Cash ledger.",
           },
         ].map((item) => (
@@ -77,17 +77,17 @@ export default function HomePage() {
             <ShieldCheck className="w-4 h-4" /> Pre-Configured Live Demo Chamber
           </div>
           <h2 className="text-lg font-bold text-slate-900">
-            {DEFAULT_CHAMBER.doctorName} — {DEFAULT_CHAMBER.qualifications}
+            {DEFAULT_CHAMBER.doctorName} - {DEFAULT_CHAMBER.qualifications}
           </h2>
           <p className="text-sm text-slate-600">
-            {DEFAULT_CHAMBER.name} • {DEFAULT_CHAMBER.address} • Fees: New ৳{DEFAULT_CHAMBER.fees.new} | Follow-Up ৳{DEFAULT_CHAMBER.fees.follow_up} | Report ৳{DEFAULT_CHAMBER.fees.report}
+            {DEFAULT_CHAMBER.name} | {DEFAULT_CHAMBER.address} | Fees: New BDT {DEFAULT_CHAMBER.fees.new} | Follow-Up BDT {DEFAULT_CHAMBER.fees.follow_up} | Report BDT {DEFAULT_CHAMBER.fees.report}
           </p>
         </div>
         <Link
           href="/desk"
           className="bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold px-4 py-2.5 rounded-lg shrink-0"
         >
-          Seed Demo Patients at Front Desk →
+          Seed Demo Patients at Front Desk
         </Link>
       </section>
     </main>

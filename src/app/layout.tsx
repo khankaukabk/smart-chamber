@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Sans_Bengali } from "next/font/google";
+import { Inter } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const bangla = Noto_Sans_Bengali({ subsets: ["bengali"], variable: "--font-bangla" });
+const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "GrowShare Smart Paperless Chamber",
-  description: "AI-Driven Paperless Chamber & Clinical Portal System for Bangladesh",
+  description: "AI-Driven Paperless Chamber & Clinical Portal System",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${bangla.variable}`}>
-      <body className="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
+    <html lang="en">
+      <body className={`${inter.className} bg-slate-50 text-slate-900 antialiased min-h-screen`}>
         <header className="bg-emerald-950 text-white border-b border-emerald-800 print:hidden">
           <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
             <Link href="/" className="font-bold tracking-tight flex items-center gap-2">

@@ -22,7 +22,7 @@ import {
 import { AlertTriangle, CheckCircle2, FileText, Search } from "lucide-react";
 
 export default function PatientPortalPage() {
-  const today = getTodayBD();
+  const [today, setToday] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [delayMinutes, setDelayMinutes] = useState(0);
 
@@ -38,10 +38,13 @@ export default function PatientPortalPage() {
   const [myPrescriptions, setMyPrescriptions] = useState<Prescription[]>([]);
 
   useEffect(() => {
+    const currentDay = getTodayBD();
+    setToday(currentDay);
+
     const q = query(
       collection(db, "appointments"),
       where("chamberId", "==", DEFAULT_CHAMBER.id),
-      where("date", "==", today)
+      where("date", "==", currentDay)
     );
     const unsub = onSnapshot(q, (snap) => {
       const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Appointment) }));
@@ -57,14 +60,15 @@ export default function PatientPortalPage() {
       unsub();
       unsubChamber();
     };
-  }, [today]);
+  }, []);
 
   const nowServing = appointments.find((a) => a.status === "in_room");
 
   async function handleOnlineBooking(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    const counterRef = doc(db, "chambers", DEFAULT_CHAMBER.id, "dailyCounters", today);
+    const activeDay = today || getTodayBD();
+    const counterRef = doc(db, "chambers", DEFAULT_CHAMBER.id, "dailyCounters", activeDay);
     const newApptRef = doc(collection(db, "appointments"));
     let assigned = 1;
 
@@ -74,7 +78,7 @@ export default function PatientPortalPage() {
       tx.set(counterRef, { lastSerial: assigned }, { merge: true });
       tx.set(newApptRef, {
         chamberId: DEFAULT_CHAMBER.id,
-        date: today,
+        date: activeDay,
         serialNo: assigned,
         patientName: name,
         patientPhone: phone,
@@ -133,7 +137,7 @@ export default function PatientPortalPage() {
           {bookedSerial && (
             <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-              Confirmed! Your today's Serial is #{String(bookedSerial).padStart(2, "0")}. It is already synced to the Front Desk & Doctor Monitor.
+              Confirmed! Your today's Serial is #{String(bookedSerial).padStart(2, "0")}. Synced to Front Desk & Doctor Monitor.
             </div>
           )}
           <div>
@@ -174,9 +178,9 @@ export default function PatientPortalPage() {
                 onChange={(e) => setVisitType(e.target.value as VisitType)}
                 className="w-full mt-1 px-2 py-2 border rounded-lg text-sm bg-white"
               >
-                <option value="new">New Visit (৳1,000)</option>
-                <option value="follow_up">Follow-Up (৳600)</option>
-                <option value="report">Report Showing (৳0)</option>
+                <option value="new">New Visit (BDT 1,000)</option>
+                <option value="follow_up">Follow-Up (BDT 600)</option>
+                <option value="report">Report Showing (BDT 0)</option>
               </select>
             </div>
             <div>
@@ -194,6 +198,7 @@ export default function PatientPortalPage() {
           </div>
           <button
             type="submit"
+            disabled={!today}
             className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 rounded-xl text-sm transition"
           >
             Pay & Get Instant Serial Number
@@ -221,14 +226,14 @@ export default function PatientPortalPage() {
           <div className="space-y-3">
             {myPrescriptions.length === 0 ? (
               <p className="text-xs text-slate-500 py-6 text-center">
-                Enter your mobile number (e.g., <code>01711223344</code> after completing Mahmudul Hasan's Rx on the Doctor Monitor) to view crystal-clear Bangla/English prescriptions.
+                Enter your mobile number (e.g., <code>01711223344</code> after completing Mahmudul Hasan's Rx on the Doctor Monitor) to view clear typed digital prescriptions.
               </p>
             ) : (
               myPrescriptions.map((rx) => (
                 <div key={rx.id} className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
                   <div className="flex justify-between items-center border-b border-emerald-100 pb-2">
                     <span className="font-bold text-sm text-emerald-950 flex items-center gap-1.5">
-                      <FileText className="w-4 h-4 text-emerald-700" /> {rx.date} — Serial #{String(rx.serialNo).padStart(2, "0")}
+                      <FileText className="w-4 h-4 text-emerald-700" /> {rx.date} - Serial #{String(rx.serialNo).padStart(2, "0")}
                     </span>
                     <span className="text-[11px] bg-emerald-700 text-white px-2 py-0.5 rounded font-semibold">
                       QR Verified
@@ -241,14 +246,14 @@ export default function PatientPortalPage() {
                     {rx.medicines.map((m, i) => (
                       <li key={i} className="bg-white p-2 rounded border border-slate-200">
                         <div className="font-bold text-slate-900">
-                          {m.name} — <span className="text-emerald-700">{m.dosage}</span> ({m.duration})
+                          {m.name} - <span className="text-emerald-700">{m.dosage}</span> ({m.duration})
                         </div>
                         <div className="text-slate-600">{m.instructionBn}</div>
                       </li>
                     ))}
                   </ul>
                   <div className="text-xs text-slate-700 pt-1">
-                    <strong>পরামর্শ:</strong> {rx.adviceBn}
+                    <strong>Advice:</strong> {rx.adviceBn}
                   </div>
                 </div>
               ))
