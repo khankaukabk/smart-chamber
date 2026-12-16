@@ -1,7 +1,6 @@
 {
   "firestore": {
-    "database": "(default)",
-    "location": "us-central1",
+    "database": "smart-chamber",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   }
